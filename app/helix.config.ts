@@ -10,6 +10,7 @@ export default defineConfig({
   name: "invoice-review",
   // The Tray workspace the "Invoice Processing" project was installed into.
   workspaceId: "<workspace id>",
+  // us1, eu1, ap1 or ap2: the same region the Tray project was installed in.
   region: "us1",
   authentications: {
     // The SharePoint authentication the Tray project uses (the same site and library).

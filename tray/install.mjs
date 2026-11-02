@@ -112,7 +112,7 @@ if (!have && finApi) {
     enabled: true, isPublic: false, isConnectorOperation: false,
   });
   apimOk = op.ok;
-  if (!op.ok) console.log(`  not added (HTTP ${op.status}); add it by hand, see README step 4`);
+  if (!op.ok) console.log(`  not added (HTTP ${op.status}); add it by hand, see README step 3`);
 }
 if (apimOk) console.log(`  ${apim.method} ${apim.path} → ${finApi?.name}`);
 

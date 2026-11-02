@@ -36,13 +36,26 @@ Exceptions (held for a person, or unreadable)        ◄── review app (Helix
 
 ## What you need
 
-- A Tray workspace with **Merlin AI** (the OCR and the field read use Tray's built-in Merlin
-  connectors, so there is no AI key to bring for the pipeline), API Management, and Helix.
-- A Tray **API user token** for that workspace (contributor or higher).
+- A Tray workspace with **Merlin AI**, API Management and Helix. The OCR and the field read
+  use Tray's built-in Merlin connectors, so there is no AI key to bring for the pipeline. To
+  check you have Merlin: open any workflow, search the connector panel for "Merlin". If
+  nothing comes up, ask your Tray contact to enable it; without it every invoice fails at the
+  read.
+- A Tray **API user token** for that workspace, contributor or higher: Settings → API users →
+  create a user, then create a token for it.
 - A SharePoint document library and a Tray **SharePoint** authentication that can read and
   write it.
 - Node 22 or later, and the Helix CLI (`npm i -g @trayai/helix-cli`, then `helix login`).
 - Optional, for Ask Tray: an Anthropic API key held as a Tray **Anthropic** authentication.
+
+### Where to find each id
+
+| Id | Where |
+|---|---|
+| Workspace id | The Tray URL: `app.tray.io/workspaces/<workspace id>/…` |
+| Project id | Open the project; the URL is `…/projects/<project id>/…` |
+| Authentication ids | In `app/`, run `helix workspace select` (pick your workspace), then `helix auth connect` once per authentication and name it `sharepoint`, `finapi` or `anthropic` when asked. Each one's id is written into `helix.config.ts`; copy the `sharepoint` one for the installer. |
+| Region | `us1` if your Tray URL is `app.tray.io`; otherwise the part after `app.` (`eu1`, `ap1`, `ap2`) |
 
 ## 1. SharePoint folders
 
@@ -88,9 +101,20 @@ The script prints the FIN-API address. Keep it for step 5.
 
 ## 4. Switch it on
 
-1. Project → **Access control**: create an API client and copy its token.
+1. Project → **API Management → Access control**: create a client, allow it the `financeapi`
+   operation, then create a client token for it and copy the token.
 2. Switch on **Invoices - Hourly inbox check (FIN-SCHED)** and **Invoices - Review app
-   connection (FIN-API)**. The callable workflows are on already.
+   connection (FIN-API)**. The installer leaves the other callable workflows on and every
+   triggered workflow off.
+3. Check the token reaches FIN-API:
+
+   ```
+   curl -s -X POST <FIN-API address> -H "Authorization: Bearer <client token>" \
+     -H "Content-Type: application/json" -d '{"action":"list"}'
+   ```
+
+   JSON back means it works. `403` means the client isn't allowed the operation (step 1);
+   `404` means the operation doesn't exist (step 3); `401` means the token is wrong.
 
 To check the pipeline before the app: drop `samples/01_brightwater_BW-10482.pdf` into New
 Invoices and run FIN-SCHED from the builder. Within a minute the file moves to Processed and a
@@ -98,14 +122,16 @@ row appears in `invoice_extractions` with `auto_approved`.
 
 ## 5. Deploy the review app
 
-In your workspace, create two authentications: an **HTTP Bearer Token** holding the API
-client token from step 4, and (optional) an **Anthropic** one. Then in `app/`:
+In your workspace, create two authentications: an **HTTP Bearer Token** holding the client
+token from step 4, and (optional) an **Anthropic** one. Then in `app/`:
 
-1. Fill in every `<…>` in `helix.config.ts`. The config values are the same ids as step 2;
-   `finApiUrl` is the address the installer printed.
-2. `npm ci && npx vitest run` (44 tests).
-3. `helix deploy --wait`. The first deploy creates the Helix project.
-4. In the Helix console, grant access to the people who review invoices.
+1. `helix workspace select`, then `helix auth connect` for each of `sharepoint`, `finapi`
+   (the HTTP Bearer Token one) and `anthropic`. This writes their ids into `helix.config.ts`.
+2. Fill in the rest of `helix.config.ts`: `region` if you aren't on `us1`, the `config` values
+   (the same ids as step 2), and `finApiUrl`, the address the installer printed.
+3. `npm ci && npx vitest run` (44 tests).
+4. `helix deploy --wait`. The first deploy creates the Helix project.
+5. In the Helix console, grant access to the people who review invoices.
 
 No Ask Tray? Delete `functions/_agents`, `functions/_tools`, `functions/agent.post.ts`,
 `app/Assistant.tsx` and its line in `App.tsx`, and the `anthropic` lines in `helix.config.ts`.
@@ -132,7 +158,7 @@ POST https://graph.microsoft.com/v1.0/subscriptions
   "expirationDateTime": "<now + 29 days, ISO 8601>" }
 ```
 
-Put the returned `id` in Configuration data `graph_subscription_id`, the SHA-256 hex of the
+Put the returned `id` in the project's Configuration as `graph_subscription_id`, the SHA-256 hex of the
 secret in `graph_client_state_sha256`, and switch on FIN-HOOK and **Invoices - Keep
 SharePoint alerts switched on (FIN-RENEW)**, which renews the subscription daily. Switch
 FIN-HOOK on before creating the subscription: Graph checks the URL straight away.
