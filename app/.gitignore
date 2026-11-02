@@ -1,0 +1,8 @@
+node_modules/
+dist/
+.helix/*
+!.helix/skills/
+!.helix/hooks/
+*.tsbuildinfo
+.nitro/
+.output/

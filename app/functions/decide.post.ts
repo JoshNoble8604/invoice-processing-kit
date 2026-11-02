@@ -1,0 +1,57 @@
+import { defineFunction } from "@trayai/helix-sdk";
+import { z } from "zod";
+import { callFinApi } from "../lib/finapi";
+
+// A reviewer's decision, recorded against the extraction row in Tray and acted on there:
+// approve files the PDF to Processed, reject to Exceptions. Corrections travel as
+// field → new value; FIN-API keeps the old value beside the new one, marked by: "human".
+// Boxes travel the same way: field → the box drawn on the page, kept beside the one replaced.
+
+export const input = z.object({
+  drive_item_id: z.string().min(1),
+  decision: z.enum(["approve", "reject"]),
+  corrections: z.record(z.string()).default({}),
+  // Boxes the reviewer drew: field -> where it is printed, in fractions of the page.
+  boxes: z.record(z.object({
+    page: z.number().int().min(1), left: z.number().min(0).max(1), top: z.number().min(0).max(1),
+    width: z.number().gt(0).max(1), height: z.number().gt(0).max(1),
+  })).default({}),
+  // Fields the reviewer checked and found read correctly; kept as confirmed, value unchanged.
+  confirmed: z.array(z.string()).default([]),
+  // The whole corrected list of line items, when the reviewer changed any; FIN-API keeps the read ones.
+  lines: z.array(z.object({
+    description: z.string().max(500), quantity: z.number().nullable(), unit_price: z.number().nullable(), amount: z.number().nullable(),
+  })).max(200).optional(),
+  note: z.string().max(2000).default(""),
+  // The invoice as the reviewer opened it; FIN-API refuses the decision if it has changed since.
+  expect: z.object({ review_state: z.string(), decisions: z.number().int().min(0) }).optional(),
+});
+
+export const output = z.object({
+  ok: z.boolean(),
+  review_state: z.string().default(""),
+  moved_to: z.string().nullable().default(null),
+  message: z.string().default(""),
+});
+
+export default defineFunction<typeof input>(async (ctx) => {
+  // Attributed to the signed-in Tray user. Never a name typed in the browser.
+  const who = (ctx as any).userId ?? (ctx as any).identity?.user?.id ?? "unidentified session";
+  try {
+    const r = await callFinApi<any>(ctx as any, {
+      action: "decide",
+      drive_item_id: ctx.input.drive_item_id,
+      decision: ctx.input.decision,
+      corrections: ctx.input.corrections,
+      boxes: ctx.input.boxes,
+      confirmed: ctx.input.confirmed,
+      ...(ctx.input.lines ? { lines: ctx.input.lines } : {}),
+      note: ctx.input.note,
+      ...(ctx.input.expect ? { expect: ctx.input.expect } : {}),
+      decided_by: who,
+    });
+    return { ok: r?.ok !== false, review_state: r?.review_state ?? "", moved_to: r?.moved_to ?? null, message: r?.message ?? "" };
+  } catch (e: any) {
+    return { ok: false, review_state: "", moved_to: null, message: String(e?.message ?? e) };
+  }
+});

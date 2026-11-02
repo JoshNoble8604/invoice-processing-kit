@@ -1,0 +1,31 @@
+{
+  "name": "invoice-review",
+  "version": "0.1.0",
+  "type": "module",
+  "private": true,
+  "engines": {
+    "node": ">=24.19.0",
+    "npm": ">=11.17.0"
+  },
+  "scripts": {
+    "dev": "helix dev",
+    "build": "tsc --noEmit && vite build app --config app/vite.config.ts",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@trayai/helix-sdk": "1.8.0",
+    "pdfjs-dist": "^4.10.38",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0"
+  },
+  "devDependencies": {
+    "@types/node": "^26.1.1",
+    "@types/react": "^19.2.2",
+    "@types/react-dom": "^19.2.2",
+    "@vitejs/plugin-react": "^4.7.0",
+    "typescript": "^5.9.3",
+    "vite": "^6.4.1",
+    "vitest": "^4.1.11",
+    "zod": "^3.23.0"
+  }
+}

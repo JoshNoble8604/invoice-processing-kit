@@ -1,0 +1,7 @@
+{
+  "name": "invoice-samples-generator",
+  "private": true,
+  "description": "Builds the synthetic vendor-invoice test PDFs in the parent folder. Needs poppler (pdftoppm) for the scanned sample.",
+  "scripts": { "build": "node generate.js" },
+  "dependencies": { "pdf-lib": "1.17.1" }
+}

@@ -1,0 +1,5 @@
+node_modules/
+dist/
+.helix/
+.DS_Store
+tray/config.json

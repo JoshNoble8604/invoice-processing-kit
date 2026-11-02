@@ -1,0 +1,12 @@
+{
+  "sharepoint_drive_id": "b!… the document library's drive id",
+  "inbox_folder_id": "id of the folder invoices are dropped into (New Invoices)",
+  "wip_folder_id": "id of WIP",
+  "processed_folder_id": "id of Processed",
+  "exceptions_folder_id": "id of Exceptions",
+  "evidence_folder_id": "id of Evidence",
+  "own_company_names": "Northwind Traders Ltd, Northwind Traders",
+  "auto_approve_limit": "10000",
+  "graph_subscription_id": "",
+  "graph_client_state_sha256": ""
+}

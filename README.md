@@ -1,0 +1,164 @@
+# Invoice processing (Tray + Helix)
+
+Vendor invoices dropped into a SharePoint folder are read, checked and filed without anyone
+touching them, unless something is wrong. Anything wrong waits in a review app for a person.
+
+- **Tray** does the work: it picks up each PDF, reads it (OCR, then an AI read of the
+  fields), runs deterministic rules (totals add up, duplicates, already paid, bank details
+  changed, missing fields, approval limits) and files it to **Processed** or **Exceptions**.
+- **Helix** is the review app: the queue, each invoice beside its PDF with every field boxed
+  where it was printed, corrections, approve/reject, and an optional AI assistant ("Ask Tray")
+  that can answer questions about the queue and propose decisions a person confirms.
+
+```
+SharePoint "New Invoices"
+   │  hourly sweep (FIN-SCHED), or instantly with a Graph subscription (FIN-HOOK)
+   ▼
+FIN-0  claim: move to WIP (a file is never processed twice)
+   ▼
+FIN-P  per invoice ──► DP-READ  OCR (Merlin IDP): every word with its box and confidence
+   │               ──► WF-I     AI field read (Merlin) + the rules
+   │  record in invoice_extractions / invoice_ledger, words to Evidence/
+   ▼
+Processed  (auto-approved, under the limit, nothing wrong)
+Exceptions (held for a person, or unreadable)        ◄── review app (Helix) via FIN-API
+```
+
+## What's in this folder
+
+| Path | What it is |
+|---|---|
+| `tray/invoice-processing.project.json` | The Tray project: 9 workflows, 4 data table definitions, the FIN-API operation. No credentials or data. |
+| `tray/install.mjs` | Installs it into your workspace (see why below). |
+| `tray/config.example.json` | The settings you fill in. |
+| `app/` | The Helix review app (React + Helix functions), with its tests. |
+| `samples/` | 16 synthetic invoices, each built to produce one outcome, and what to expect. |
+
+## What you need
+
+- A Tray workspace with **Merlin AI** (the OCR and the field read use Tray's built-in Merlin
+  connectors, so there is no AI key to bring for the pipeline), API Management, and Helix.
+- A Tray **API user token** for that workspace (contributor or higher).
+- A SharePoint document library and a Tray **SharePoint** authentication that can read and
+  write it.
+- Node 22 or later, and the Helix CLI (`npm i -g @trayai/helix-cli`, then `helix login`).
+- Optional, for Ask Tray: an Anthropic API key held as a Tray **Anthropic** authentication.
+
+## 1. SharePoint folders
+
+In the library, create five folders: **New Invoices**, **WIP**, **Processed**, **Exceptions**,
+**Evidence**. You need the drive id of the library and the item id of each folder. In Graph
+Explorer:
+
+```
+GET https://graph.microsoft.com/v1.0/sites/<tenant>.sharepoint.com:/sites/<site>:/drives
+GET https://graph.microsoft.com/v1.0/drives/<drive id>/root/children?$select=id,name
+```
+
+## 2. Settings
+
+Copy `tray/config.example.json` to `tray/config.json` and fill it in:
+
+| Key | Value |
+|---|---|
+| `sharepoint_drive_id` | The library's drive id (starts `b!`) |
+| `inbox_folder_id` … `evidence_folder_id` | The five folder ids |
+| `own_company_names` | Your legal and trading names, comma-separated. An invoice that names you as the vendor is held. For the samples, include `Northwind Traders Ltd`. |
+| `auto_approve_limit` | Invoices above this total always wait for a person |
+| `graph_subscription_id`, `graph_client_state_sha256` | Leave empty unless you set up instant pickup (step 7) |
+
+## 3. Install the Tray project
+
+Create an empty project in your workspace (Projects → Add project), then:
+
+```
+TRAY_API_TOKEN=<token> node tray/install.mjs \
+  --workspace <workspace id> --project <project id> \
+  --sharepoint-auth <SharePoint authentication id> --config tray/config.json \
+  [--region us1|eu1|ap1|ap2]
+```
+
+Why a script and not Tray's Import: an import brings the workflows and their settings but not
+the data tables, and the workflows address table columns by id. The script creates the four
+tables in your project, points every reference at them, then imports. It also adds the
+FIN-API operation. If that last part is refused, add it by hand: project → Operations → Create,
+name `financeapi`, `POST /finance-api`, workflow *Invoices - Review app connection (FIN-API)*.
+
+The script prints the FIN-API address. Keep it for step 5.
+
+## 4. Switch it on
+
+1. Project → **Access control**: create an API client and copy its token.
+2. Switch on **Invoices - Hourly inbox check (FIN-SCHED)** and **Invoices - Review app
+   connection (FIN-API)**. The callable workflows are on already.
+
+To check the pipeline before the app: drop `samples/01_brightwater_BW-10482.pdf` into New
+Invoices and run FIN-SCHED from the builder. Within a minute the file moves to Processed and a
+row appears in `invoice_extractions` with `auto_approved`.
+
+## 5. Deploy the review app
+
+In your workspace, create two authentications: an **HTTP Bearer Token** holding the API
+client token from step 4, and (optional) an **Anthropic** one. Then in `app/`:
+
+1. Fill in every `<…>` in `helix.config.ts`. The config values are the same ids as step 2;
+   `finApiUrl` is the address the installer printed.
+2. `npm ci && npx vitest run` (44 tests).
+3. `helix deploy --wait`. The first deploy creates the Helix project.
+4. In the Helix console, grant access to the people who review invoices.
+
+No Ask Tray? Delete `functions/_agents`, `functions/_tools`, `functions/agent.post.ts`,
+`app/Assistant.tsx` and its line in `App.tsx`, and the `anthropic` lines in `helix.config.ts`.
+
+`helix ci init --provider github --strategy manual-production` writes a GitHub Actions deploy
+for the app if you want deploys from your repository.
+
+## 6. Try the samples
+
+`samples/README.md` lists each file, the outcome to expect and the order to upload them in
+(some are checked against earlier ones). They are all billed to the fictional Northwind
+Traders Ltd.
+
+## 7. Optional: instant pickup
+
+Without this, invoices are picked up hourly. With it, within seconds. Create a Microsoft Graph
+subscription on the library whose `notificationUrl` is the public URL of **Invoices - New
+file alert from SharePoint (FIN-HOOK)** and whose `clientState` is a random secret:
+
+```
+POST https://graph.microsoft.com/v1.0/subscriptions
+{ "changeType": "updated", "resource": "/drives/<drive id>/root",
+  "notificationUrl": "<FIN-HOOK URL>", "clientState": "<secret>",
+  "expirationDateTime": "<now + 29 days, ISO 8601>" }
+```
+
+Put the returned `id` in Configuration data `graph_subscription_id`, the SHA-256 hex of the
+secret in `graph_client_state_sha256`, and switch on FIN-HOOK and **Invoices - Keep
+SharePoint alerts switched on (FIN-RENEW)**, which renews the subscription daily. Switch
+FIN-HOOK on before creating the subscription: Graph checks the URL straight away.
+
+## The workflows
+
+| Workflow | Trigger | Does |
+|---|---|---|
+| Invoices - Hourly inbox check (FIN-SCHED) | Schedule | Runs FIN-0 |
+| Invoices - New file alert from SharePoint (FIN-HOOK) | Webhook | Checks the Graph secret, runs FIN-0 |
+| Invoices - Keep SharePoint alerts switched on (FIN-RENEW) | Schedule, daily | Renews the Graph subscription |
+| Invoices - Pick up new invoices (FIN-0) | Callable | Claims up to 20 files into WIP, starts FIN-P for each |
+| Invoices - Process an invoice (FIN-P) | Callable | Repairs a damaged PDF, OCR, field read, rules, files it |
+| Invoices - Handle an invoice that failed to process (FIN-PF) | Callable | Records the failure, moves the file to Exceptions |
+| Invoices - Read the fields and check the rules (WF-I) | Callable | The AI field read and every rule |
+| Documents - Read a document with Merlin IDP (DP-READ) | Callable | OCR into words, boxes and confidences |
+| Invoices - Review app connection (FIN-API) | API operation | List, decide, correct, check and sweep, for the app |
+
+## Things to know
+
+- **Nothing is paid or posted anywhere.** Approved invoices are filed and recorded; connecting
+  an ERP or accounting system is the next step for you to add.
+- **Who an invoice is addressed to isn't checked.** An invoice billed to a different company
+  passes (sample 10). The rule that would catch it is "bill-to is not one of
+  `own_company_names`".
+- **A vendor's first bank details always wait for a person**, and any later change is held.
+- **Data tables** cap a cell at a few thousand characters and a table at 20,000 rows, which
+  suits hundreds of invoices a week. Long line-item lists are trimmed to fit and say so.
+- These are reference implementations: review and adapt them before production use.
