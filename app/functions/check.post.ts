@@ -9,7 +9,7 @@ export const input = z.object({
   drive_item_id: z.string().min(1),
   file_name: z.string().max(300).default(""),
   // field -> 1 (shown value right), the correct value, or null (not on the page).
-  labels: z.record(z.union([z.literal(1), z.string().max(500), z.null()])),
+  labels: z.record(z.string(), z.union([z.literal(1), z.string().max(500), z.null()])),
   // The correct line items, sent only when the read ones were wrong.
   lines: z.array(z.object({
     description: z.string().max(500), quantity: z.number().nullable(), unit_price: z.number().nullable(), amount: z.number().nullable(),

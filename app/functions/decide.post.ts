@@ -10,9 +10,9 @@ import { callFinApi } from "../lib/finapi";
 export const input = z.object({
   drive_item_id: z.string().min(1),
   decision: z.enum(["approve", "reject"]),
-  corrections: z.record(z.string()).default({}),
+  corrections: z.record(z.string(), z.string()).default({}),
   // Boxes the reviewer drew: field -> where it is printed, in fractions of the page.
-  boxes: z.record(z.object({
+  boxes: z.record(z.string(), z.object({
     page: z.number().int().min(1), left: z.number().min(0).max(1), top: z.number().min(0).max(1),
     width: z.number().gt(0).max(1), height: z.number().gt(0).max(1),
   })).default({}),
