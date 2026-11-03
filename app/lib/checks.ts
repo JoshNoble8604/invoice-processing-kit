@@ -10,7 +10,10 @@ import { DATE_FIELDS, type Invoice } from "./review";
 
 export type Label = 1 | string | null;
 export type LineLabel = { description: string; quantity: number | null; unit_price: number | null; amount: number | null };
+export type CheckBox = { page: number; left: number; top: number; width: number; height: number };
 export type Check = { drive_item_id: string; file_name: string; labels: Record<string, Label>; lines: LineLabel[] | null;
+  /** Where the person drew a field or a line part (line:<n>:<part>) while checking; kept in the labels cell as _boxes. */
+  boxes: Record<string, CheckBox>;
   checked_by: string; checked_at: string };
 
 // invoice_checks columns, by id: the Tray table keeps them as "Column 1".. "Column 6".
@@ -28,7 +31,10 @@ export function latestChecks(rows: Array<{ id?: string; properties?: Record<stri
     const labels = json(p[COL.labels]);
     if (!d || !labels || typeof labels !== "object" || Array.isArray(labels)) continue;
     const lines = json(p[COL.lines]);
-    const c: Check = { drive_item_id: d, file_name: String(p[COL.name] ?? ""), labels, lines: Array.isArray(lines) ? lines : null,
+    const { _boxes, ...fieldLabels } = labels as Record<string, unknown>;
+    const boxes = _boxes && typeof _boxes === "object" && !Array.isArray(_boxes) ? _boxes as Record<string, CheckBox> : {};
+    const c: Check = { drive_item_id: d, file_name: String(p[COL.name] ?? ""), labels: fieldLabels as Record<string, Label>, boxes,
+      lines: Array.isArray(lines) ? lines : null,
       checked_by: String(p[COL.by] ?? ""), checked_at: String(p[COL.at] ?? "") };
     const prev = out.get(d);
     if (!prev || c.checked_at > prev.checked_at) out.set(d, c);

@@ -131,7 +131,7 @@ describe("red for the read, the banner for policy", () => {
 
 describe("approval-only holds, matches on file and what to do", () => {
   const inv = (errors: any[], extra: any = {}): any => ({ drive_item_id: "a", file_name: "a.pdf", review_state: "pending",
-    summary: { vendor_name: "Fabrikam", total: 73850, currency: "USD", invoice_key: "gartner|1150528" }, fields: {},
+    summary: { vendor_name: "Wingtip", total: 73850, currency: "USD", invoice_key: "wingtip|1150528" }, fields: {},
     validation: { errors, warnings: [], low_confidence_fields: [] }, ...extra });
   const limit = { field: "total", code: "OVER_APPROVAL_LIMIT", message: "over" };
 
@@ -148,14 +148,14 @@ describe("approval-only holds, matches on file and what to do", () => {
 
   it("finds the invoice on file by its key or by the file the finding names", () => {
     const dup = inv([{ field: "invoice_number", code: "DUPLICATE_INVOICE", message: "Already on file as old.pdf — do not pay twice" }]);
-    const same: any = { drive_item_id: "b", file_name: "other.pdf", summary: { invoice_key: "gartner|1150528" } };
+    const same: any = { drive_item_id: "b", file_name: "other.pdf", summary: { invoice_key: "wingtip|1150528" } };
     const named: any = { drive_item_id: "c", file_name: "old.pdf", summary: {} };
     const gone: any = { drive_item_id: "d", file_name: "old.pdf", review_state: "withdrawn", summary: {} };
     expect(matchesOnFile(dup, [dup, same, named, gone]).map((m) => m.drive_item_id)).toEqual(["b", "c"]);
   });
 
   it("says what to do", () => {
-    expect(nextStep(inv([limit]))).toBe("Read cleanly. Approve if this $73,850.00 with Fabrikam is expected, otherwise reject.");
+    expect(nextStep(inv([limit]))).toBe("Read cleanly. Approve if this $73,850.00 with Wingtip is expected, otherwise reject.");
     expect(nextStep(inv([{ field: "invoice_number", code: "DUPLICATE_INVOICE" }]))).toMatch(/^Compare it with the invoice on file/);
     expect(nextStep(inv([limit], { review_state: "approved" }))).toBeNull();
   });
@@ -165,5 +165,15 @@ describe("line keys", () => {
   it("names a line by its place in the list", () => {
     expect(label("line:0")).toBe("Line 1");
     expect(label("Inv_Bank_IBAN")).toBe("Bank IBAN");
+  });
+});
+
+describe("a field's value as the panel shows it", () => {
+  it("shows an amount with two decimals and leaves anything else alone", async () => {
+    const { fieldText } = await import("../lib/review");
+    expect(fieldText("Inv_Total", 385.6)).toBe("385.60");
+    expect(fieldText("Inv_Total", "385.6")).toBe("385.60");
+    expect(fieldText("Inv_Invoice_Number", "0042")).toBe("0042");
+    expect(fieldText("Inv_Tax_Rate", 20)).toBe("20");
   });
 });

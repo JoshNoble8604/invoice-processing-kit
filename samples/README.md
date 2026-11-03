@@ -6,7 +6,7 @@ Everything in them is invented. That covers companies, people, addresses, phone 
 
 ## Before you upload
 
-1. **Set `own_company_names` to include `Northwind Traders Ltd`.** Every sample is billed to the fictional customer Northwind Traders Ltd. Sample 11 only gets held if Northwind is listed as an own company. For the real deployment, change `own_company_names` back to your own legal and trading names. To have the samples billed to your company instead, edit `NORTHWIND` and `V.northwind` in `generate/generate.js` and rebuild.
+1. **Set `own_company_names` to include `Northwind Traders Ltd`.** Every sample is billed to the fictional customer Northwind Traders Ltd. Without it, every sample is held as addressed to another company, and sample 11 is not caught. For the real deployment, change `own_company_names` back to your own legal and trading names. To have the samples billed to your company instead, edit `NORTHWIND` and `V.northwind` in `generate/generate.js` and rebuild.
 2. Keep the default auto-approve limits (GBP 7,500, USD 10,000, EUR 8,500). Every sample is under them.
 3. **Upload in file-name order, 01 to 16.** Four cases are checked against documents already on file, so their originals have to arrive first:
 
@@ -32,7 +32,7 @@ Everything in them is invented. That covers companies, people, addresses, phone 
 | 07 | `07_fernhill_FCC-0763_no_bank_name.pdf` | BACS details give an account number and sort code but no bank name. | **Hold: `MISSING_REQUIRED` (bank_name)**, plus `NEW_BANK_DETAILS` |
 | 08 | `08_ashdown_no_invoice_number.pdf` | No invoice number and no due date. The terms are written as "30 days from invoice date". | **Hold: `MISSING_REQUIRED` (invoice_number)**. A missing due date is not a hold on its own. |
 | 09 | `09_millbrook_MJ-4418_scanned.pdf` | Scanned-looking image: a 150 dpi greyscale image with **no text layer**, rotated 1.4°, with paper tint, uneven lighting, scanner-edge shadow, noise and dust. It exercises OCR. | **Pass** once OCR reads it. A local Tesseract test read every field correctly. If your OCR reads a key field with low confidence, it is held for low read confidence instead. |
-| 10 | `10_pemberton_PPS-30215_billed_to_other_company.pdf` | Billed to a different company (Oakhurst Logistics Ltd), not Northwind. | **Pass. No current rule holds this** (see note 1). |
+| 10 | `10_pemberton_PPS-30215_billed_to_other_company.pdf` | Billed to a different company (Oakhurst Logistics Ltd), not Northwind. | **Hold: `BILLED_TO_OTHER_COMPANY`** (needs step 1 above) |
 | 11 | `11_northwind_NWT-S-22914_own_sales_invoice.pdf` | Northwind's own sales invoice to its customer, sent to AP by mistake. The vendor is the customer's own company. | **Hold: `VENDOR_IS_CUSTOMER`** (needs step 1 above) |
 | 12 | `12_saltmarsh_RCPT-55810_receipt.pdf` | Payment receipt with a PAID stamp, for invoice SC-3310. Balance due £0.00. | **Filed** (a receipt, not payable) |
 | 13 | `13_brightwater_BW-10482_resent_copy.pdf` | Exact copy of 01 under a different file name: same vendor, number and amount. | **Hold: `DUPLICATE_INVOICE`** |
@@ -44,7 +44,7 @@ These outcomes were confirmed by running the current `validateInvoice` and `appl
 
 ## Notes
 
-1. **Nothing currently checks who the invoice is addressed to.** The only bill-to rule is `VENDOR_IS_CUSTOMER`, which fires when the vendor is the bill-to company or one of `own_company_names` (sample 11). An invoice from a real vendor addressed to someone else (sample 10) is auto-approved. If that matters to you, the rule that would catch it is "bill-to does not match any of `own_company_names`".
+1. **Who the invoice is addressed to.** Two rules use `own_company_names`. `VENDOR_IS_CUSTOMER` fires when the vendor is the bill-to company or one of your own names (sample 11). `BILLED_TO_OTHER_COMPANY` fires when the bill-to names a company that is none of your own names (sample 10). A bill-to that is only a person or an email is not judged.
 2. **Credit note sign.** Sample 15 prints every amount as a positive number. It is filed cleanly as long as the extraction uses one sign throughout. If the total were extracted as negative while the lines and subtotal stayed positive, it would also be held as `DOES_NOT_ADD_UP`.
 3. **The duplicate is byte-identical to 01.** If your intake drops identical files before validation, 13 will never reach the rules. To test the rule rather than the intake, re-save 13 through any PDF tool so its bytes change.
 4. 05 and 07 print bank details and are held as `NEW_BANK_DETAILS`. That is by design: a vendor's first bank details are always confirmed by a person.

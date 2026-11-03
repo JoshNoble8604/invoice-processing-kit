@@ -4,8 +4,9 @@ Vendor invoices dropped into a SharePoint folder are read, checked and filed wit
 touching them, unless something is wrong. Anything wrong waits in a review app for a person.
 
 - **Tray** does the work: it picks up each PDF, reads it (OCR, then an AI read of the
-  fields), runs deterministic rules (totals add up, duplicates, already paid, bank details
-  changed, missing fields, approval limits) and files it to **Processed** or **Exceptions**.
+  fields), runs deterministic rules (totals add up, duplicates and near-duplicates, already
+  paid, bank details changed, addressed to another company, missing fields, approval limits)
+  and files it to **Processed** or **Exceptions**.
 - **Helix** is the review app: the queue, each invoice beside its PDF with every field boxed
   where it was printed, corrections, approve/reject, and an optional AI assistant ("Ask Tray")
   that can answer questions about the queue and propose decisions a person confirms.
@@ -76,7 +77,7 @@ Copy `tray/config.example.json` to `tray/config.json` and fill it in:
 |---|---|
 | `sharepoint_drive_id` | The library's drive id (starts `b!`) |
 | `inbox_folder_id` … `evidence_folder_id` | The five folder ids |
-| `own_company_names` | Your legal and trading names, comma-separated. An invoice that names you as the vendor is held. For the samples, include `Northwind Traders Ltd`. |
+| `own_company_names` | Your legal and trading names, comma-separated. Required: an invoice that names you as the vendor is held, and so is one addressed to a company that isn't one of these. For the samples, include `Northwind Traders Ltd`. |
 | `auto_approve_limit` | Invoices above this total always wait for a person |
 | `graph_subscription_id`, `graph_client_state_sha256` | Leave empty unless you set up instant pickup (step 7) |
 
@@ -163,6 +164,21 @@ secret in `graph_client_state_sha256`, and switch on FIN-HOOK and **Invoices - K
 SharePoint alerts switched on (FIN-RENEW)**, which renews the subscription daily. Switch
 FIN-HOOK on before creating the subscription: Graph checks the URL straight away.
 
+## Using the review app
+
+- **The queue** holds what needs a person. Each invoice opens beside its PDF, every field boxed
+  where it was printed. Click a field, then drag on the page to box it again: the words inside
+  fill the field (an amount takes just the figure, "$1,116.00" fills 1116.00).
+- **Line items** are boxed part by part: a description, quantity, unit price and amount each
+  have their own box, picked and redrawn on their own. A description that wraps is boxed
+  across its rows.
+- **Fields the read missed** are under "More fields" in each section; fill one in to add it.
+- **Undo** a change before saving: per field, for the line items, or all at once.
+- **Approve or reject** sends only what you changed; the record keeps the values and boxes it
+  replaced, and the next invoice from that vendor is read with your corrections in mind.
+- **Check the read** records whether each field was read right, with any boxes you drew,
+  without changing the invoice. Saved checks are what read accuracy is measured against.
+
 ## The workflows
 
 | Workflow | Trigger | Does |
@@ -181,10 +197,23 @@ FIN-HOOK on before creating the subscription: Graph checks the URL straight away
 
 - **Nothing is paid or posted anywhere.** Approved invoices are filed and recorded; connecting
   an ERP or accounting system is the next step for you to add.
-- **Who an invoice is addressed to isn't checked.** An invoice billed to a different company
-  passes (sample 10). The rule that would catch it is "bill-to is not one of
-  `own_company_names`".
+- **Who an invoice is addressed to is checked.** When the bill-to names a company (Ltd, Inc,
+  LLC…) and none of `own_company_names` appears in it, the invoice is held as
+  `BILLED_TO_OTHER_COMPANY` (sample 10). A bill-to that is only a person's name or an email is
+  not judged. If a name of yours is held this way, add it to `own_company_names`.
+- **Duplicates are caught exactly and nearly.** The same vendor and number is
+  `DUPLICATE_INVOICE`. The same vendor, currency and total with either the same invoice date or
+  a number that matches once look-alike characters (O/0, l/1, S/5) are folded together is
+  `POSSIBLE_DUPLICATE`: a re-scan that misread the number.
 - **A vendor's first bank details always wait for a person**, and any later change is held.
+- **Amounts come from the totals block.** Subtotal, discount, tax and shipping are taken only
+  where the invoice prints them once for the whole bill; a per-line adjustment or tax column
+  stays with its line. A receipt with no number of its own is filed without one (its title,
+  "September 2022 Receipt", is never used as the number) and is not held for it.
+- **Any PDF is read.** A PDF the text helper cannot open (common from real vendors) is read from
+  the OCR alone instead of failing.
 - **Data tables** cap a cell at a few thousand characters and a table at 20,000 rows, which
-  suits hundreds of invoices a week. Long line-item lists are trimmed to fit and say so.
+  suits hundreds of invoices a week. A long invoice keeps its first lines on the record; every
+  line, all of which were checked, is kept in `Evidence/<file id>.json`, and the review app
+  shows them all.
 - These are reference implementations: review and adapt them before production use.

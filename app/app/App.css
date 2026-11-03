@@ -243,3 +243,12 @@ table.lines tbody tr { cursor: pointer; }
   .copilot-launch span:not(.copilot-badge) { display: none; }
   .copilot-launch { padding: 12px; }
 }
+
+/* Undo a change before it is saved; the part of a line that is selected; every line of a long invoice. */
+.undo { margin-left: 0.5rem; }
+.lines td.part-active { box-shadow: inset 0 0 0 2px var(--accent, #3b5bdb); border-radius: 4px; }
+.all-lines { margin-top: 0.5rem; }
+.all-lines > summary { cursor: pointer; color: var(--muted, #667085); }
+
+.more-fields { margin-top: 6px; }
+.more-fields > summary { cursor: pointer; color: var(--muted, #667085); }

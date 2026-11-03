@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { locate, locateAll, locateLineParts, wordsFromRuns, type PageWords } from "../lib/locate";
+import { locate, locateAll, locateLineParts, lineParts, wordsFromRuns, type PageWords } from "../lib/locate";
 
 describe("finding a field in the PDF's own text", () => {
   // A 600x800 page: "Invoice Number INV-0367" at y=700 (100 from the top), "Total 5,400.00" lower down.
@@ -51,5 +51,49 @@ describe("finding a line item on the page", () => {
 
   it("lists every place a figure is printed", () => {
     expect(locateAll(words, 73850).map((b) => b.top)).toEqual([0.424, 0.721]);
+  });
+});
+
+describe("a wrapped description with its amount on the first row (Fabrikam)", () => {
+  const w = (t: string, x: number, y: number): [string, number, number, number, number, number] => [t, x, y, 0.04, 0.011, 0.99];
+  // Reading order puts the amount between the description's two rows.
+  const words: PageWords = { v: 1, pages: [{ n: 1, w: [
+    w("Added", 0.2, 0.5), w("4", 0.25, 0.5), w("members", 0.27, 0.5), w("to", 0.32, 0.5), w("Fabrikam", 0.35, 0.5),
+    w("(from", 0.4, 0.5), w("218", 0.45, 0.5), w("members", 0.49, 0.5), w("to", 0.54, 0.5), w("222", 0.57, 0.5),
+    w("($9.03)", 0.85, 0.5),
+    w("members)", 0.2, 0.513),
+  ] }] };
+
+  it("boxes the description across both rows, and the amount on its own", () => {
+    const parts = lineParts(words, { description: "Added 4 members to Fabrikam (from 218 members to 222 members)", amount: -9.03 });
+    expect(parts.map((p) => p.part)).toEqual(["description", "amount"]);
+    const [d, a] = parts.map((p) => p.box);
+    expect(d.top).toBe(0.5);
+    expect(d.top + d.height).toBeGreaterThan(0.52);
+    expect(d.left + d.width).toBeLessThan(0.7);
+    expect(a.left).toBe(0.85);
+  });
+});
+
+describe("a tax rate", () => {
+  const w = (t: string, x: number, y: number): [string, number, number, number, number, number] => [t, x, y, 0.03, 0.01, 0.99];
+  const words: PageWords = { v: 1, pages: [{ n: 1, w: [w("13", 0.1, 0.1), w("HST", 0.5, 0.6), w("13%", 0.56, 0.6), w("VAT", 0.5, 0.8), w("20", 0.56, 0.8), w("%", 0.6, 0.8)] }] };
+  it("is found by its percent sign, never as a bare figure", async () => {
+    const { locatePercent } = await import("../lib/locate");
+    expect(locatePercent(words, 13)).toMatchObject({ left: 0.56, top: 0.6 });
+    expect(locatePercent(words, "20%")).toMatchObject({ left: 0.56, top: 0.8 });
+    expect(locatePercent(words, 7)).toBeNull();
+  });
+});
+
+describe("an address part in its own address", () => {
+  const w = (t: string, x: number, y: number): [string, number, number, number, number, number] => [t, x, y, 0.05, 0.01, 0.99];
+  const words: PageWords = { v: 1, pages: [{ n: 1, w: [w("San", 0.06, 0.165), w("Francisco", 0.09, 0.165), w("San", 0.06, 0.515), w("Francisco", 0.09, 0.515)] }] };
+  it("is found beside its street, not where the vendor printed the same city", async () => {
+    const { locateNear, nearAnchor } = await import("../lib/locate");
+    const billToStreet = { page: 1, left: 0.06, top: 0.5, width: 0.1, height: 0.01 };
+    expect(nearAnchor({ page: 1, left: 0.06, top: 0.165, width: 0.1, height: 0.01 }, billToStreet)).toBe(false);
+    expect(locateNear(words, "San Francisco", billToStreet)).toMatchObject({ top: 0.515 });
+    expect(locateNear(words, "Oakland", billToStreet)).toBeNull();
   });
 });

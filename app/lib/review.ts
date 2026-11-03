@@ -56,12 +56,38 @@ export function bucketOf(inv: Invoice): Bucket {
  * which outranks a size or date hold.
  */
 const SEVERITY: Record<string, number> = {
-  NOT_A_BILL: 0, BANK_DETAILS_CHANGED: 0, DUPLICATE_INVOICE: 1, ALREADY_PAID: 2, VENDOR_IS_CUSTOMER: 3,
+  NOT_A_BILL: 0, BANK_DETAILS_CHANGED: 0, DUPLICATE_INVOICE: 1, POSSIBLE_DUPLICATE: 1, ALREADY_PAID: 2, VENDOR_IS_CUSTOMER: 3, BILLED_TO_OTHER_COMPANY: 3,
   IBAN_CHECKSUM: 4, ROUTING_CHECKSUM: 4, VAT_CHECKSUM: 4, BAD_SORT_CODE: 4,
   DOES_NOT_ADD_UP: 5, SUSPECTED_MISREAD: 5, TAX_RATE_MISMATCH: 5,
   DUE_DATE_IMPLAUSIBLE: 6, DUE_BEFORE_INVOICE: 6, OVER_APPROVAL_LIMIT: 7,
   MISSING_REQUIRED: 8, BAD_DATE: 8, UNKNOWN_CURRENCY: 8, PARSE_ERROR: 9,
 };
+
+/**
+ * Bill To as the name it is addressed to. Invoices read before the pipeline trimmed it (billToName
+ * in the Pharma rules) carry the whole address block: "Sam Lee, Northwind Traders, 6th Floor 6
+ * Example Square, London". The name is what comes before the bill-to street.
+ */
+export function billToName(billTo: unknown, street: unknown): string {
+  const b = String(billTo ?? ""), st = String(street ?? "").trim();
+  if (!b || !st) return b;
+  const at = b.toLowerCase().indexOf(st.toLowerCase());
+  if (at <= 0) return b;
+  return b.slice(0, at).replace(/[\s,;\n]+$/, "").trim() || b;
+}
+
+/** The fields that hold an amount of money, shown with two decimals as they are printed. */
+export const MONEY_FIELDS = new Set(["Inv_Subtotal", "Inv_Discount", "Inv_Tax_Amount", "Inv_Shipping", "Inv_Total",
+  "Inv_Amount_Paid", "Inv_Balance_Due"]);
+
+/** A field's value as the panel shows it: an amount as printed (385.6 is "385.60"), anything else as stored. */
+export function fieldText(k: string, v: unknown): string {
+  if (MONEY_FIELDS.has(k)) {
+    const n = typeof v === "number" ? v : typeof v === "string" && /^-?\d+(\.\d+)?$/.test(v.trim()) ? Number(v) : NaN;
+    if (isFinite(n)) return n.toFixed(2);
+  }
+  return String(v ?? "");
+}
 
 export function findings(inv: Invoice): Finding[] {
   return [...(inv.validation?.errors ?? [])]
@@ -74,7 +100,7 @@ export function whyLine(inv: Invoice): { text: string; tone: "red" | "amber" | "
   const f = findings(inv);
   if (f.length) {
     const top = f[0];
-    const money = ["BANK_DETAILS_CHANGED", "DUPLICATE_INVOICE", "ALREADY_PAID"].includes(top.code ?? "");
+    const money = ["BANK_DETAILS_CHANGED", "DUPLICATE_INVOICE", "POSSIBLE_DUPLICATE", "ALREADY_PAID"].includes(top.code ?? "");
     return { text: (top.message ?? top.code ?? "Held") + (f.length > 1 ? ` (+${f.length - 1} more)` : ""), tone: money ? "red" : "amber" };
   }
   const low = (inv.validation?.low_confidence_fields ?? []).filter((l) => l.required);
@@ -106,8 +132,8 @@ export const CURRENCY_CODES = ["USD", "EUR", "GBP", "CAD", "AUD", "NZD", "CHF", 
 
 /** Field names arrive as Inv_Bank_IBAN; people read "Bank IBAN". */
 export function label(field: string): string {
-  const line = /^line:(\d+)$/.exec(String(field || ""));
-  if (line) return `Line ${Number(line[1]) + 1}`;
+  const line = /^line:(\d+)(?::(description|quantity|unit_price|amount))?$/.exec(String(field || ""));
+  if (line) return `Line ${Number(line[1]) + 1}${line[2] ? ` ${line[2].replace("_", " ")}` : ""}`;
   return String(field || "").replace(/^Inv_/, "").replace(/_/g, " ");
 }
 
@@ -203,7 +229,7 @@ const BANK = ["Inv_Bank_Name", "Inv_Bank_Account_Number", "Inv_Bank_Sort_Code", 
 // Findings about the whole document, not about how a field was read: the field they name is
 // right, and the banner at the top already says what is wrong.
 // The approval limit is policy about the amount, not doubt about how it was read.
-const ABOUT_THE_DOCUMENT = new Set(["DUPLICATE_INVOICE", "ALREADY_PAID", "PARTLY_PAID", "CREDIT_NOTE_ON_FILE",
+const ABOUT_THE_DOCUMENT = new Set(["DUPLICATE_INVOICE", "POSSIBLE_DUPLICATE", "BILLED_TO_OTHER_COMPANY", "ALREADY_PAID", "PARTLY_PAID", "CREDIT_NOTE_ON_FILE",
   "OVER_APPROVAL_LIMIT", "NO_APPROVAL_LIMIT", "NOT_A_BILL"]);
 
 // Findings that doubt the reading of a field, so a person can confirm the value is right.
@@ -273,7 +299,7 @@ export const isWithdrawn = (inv: Invoice) => inv.review_state === "withdrawn";
 const POLICY_FIELD: Record<string, string> = {
   OVER_APPROVAL_LIMIT: "Inv_Total", NO_APPROVAL_LIMIT: "Inv_Currency",
   DUPLICATE_INVOICE: "Inv_Invoice_Number", ALREADY_PAID: "Inv_Invoice_Number", PARTLY_PAID: "Inv_Invoice_Number",
-  CREDIT_NOTE_ON_FILE: "Inv_Invoice_Number",
+  CREDIT_NOTE_ON_FILE: "Inv_Invoice_Number", POSSIBLE_DUPLICATE: "Inv_Invoice_Number", BILLED_TO_OTHER_COMPANY: "Inv_Bill_To",
 };
 
 export function policyFields(inv: Invoice): Set<string> {
@@ -287,7 +313,7 @@ export function policyFields(inv: Invoice): Set<string> {
 
 /** The invoices and receipts on file that a duplicate or paid finding is about. */
 export function matchesOnFile(inv: Invoice, all: Invoice[]): Invoice[] {
-  const errs = (inv.validation?.errors ?? []).filter((e) => ["DUPLICATE_INVOICE", "ALREADY_PAID", "PARTLY_PAID"].includes(e.code ?? ""));
+  const errs = (inv.validation?.errors ?? []).filter((e) => ["DUPLICATE_INVOICE", "POSSIBLE_DUPLICATE", "ALREADY_PAID", "PARTLY_PAID"].includes(e.code ?? ""));
   if (!errs.length) return [];
   const key = inv.summary?.invoice_key;
   const text = errs.map((e) => e.message ?? "").join(" ");
@@ -304,6 +330,8 @@ export function nextStep(inv: Invoice): string | null {
   if (codes.has("NOT_A_BILL")) return "Reject it, or correct the kind if it is a bill.";
   if (codes.has("BANK_DETAILS_CHANGED")) return "Confirm the new bank details with the vendor by phone before approving; never from the invoice itself.";
   if (codes.has("DUPLICATE_INVOICE")) return "Compare it with the invoice on file below. If it is the same bill, reject it as a duplicate; approve only if it is a separate charge.";
+  if (codes.has("POSSIBLE_DUPLICATE")) return "Same vendor and amount as an invoice on file, under a number that reads differently. Compare them below; reject it if it is the same bill.";
+  if (codes.has("BILLED_TO_OTHER_COMPANY")) return "It is addressed to another company. Reject it unless it was meant for us, and if so add that name to own_company_names.";
   if (codes.has("ALREADY_PAID")) return "A receipt on file says this was paid. Reject it unless the receipt is for a different bill.";
   if (onlyNeedsApproval(inv)) return codes.has("NO_APPROVAL_LIMIT")
     ? `Read cleanly. No limit is set for ${s.currency ?? "this currency"}: approve if this ${amount} is expected, otherwise reject.`

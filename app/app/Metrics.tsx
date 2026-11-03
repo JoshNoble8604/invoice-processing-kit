@@ -9,7 +9,7 @@ const TITLES: Record<string, string> = {
   BANK_DETAILS_CHANGED: "Bank details changed", NEW_BANK_DETAILS: "First bank details", NOT_A_BILL: "Not a bill",
   DOES_NOT_ADD_UP: "Does not add up", SUSPECTED_MISREAD: "Suspected misread", NOT_ON_PAGE: "Not found on the page",
   TAX_RATE_MISMATCH: "Tax rate mismatch", DUE_DATE_IMPLAUSIBLE: "Implausible due date", DUE_BEFORE_INVOICE: "Due before invoice date",
-  VENDOR_IS_CUSTOMER: "Vendor read as the customer", MISSING_REQUIRED: "Required field missing", BAD_DATE: "Unreadable date",
+  VENDOR_IS_CUSTOMER: "Vendor read as the customer", BILLED_TO_OTHER_COMPANY: "Addressed to another company", POSSIBLE_DUPLICATE: "Possible duplicate", MISSING_REQUIRED: "Required field missing", BAD_DATE: "Unreadable date",
   UNKNOWN_CURRENCY: "Unknown currency", IBAN_CHECKSUM: "IBAN check failed", ROUTING_CHECKSUM: "Routing number check failed",
   VAT_CHECKSUM: "VAT number check failed", BAD_SORT_CODE: "Bad sort code",
 };

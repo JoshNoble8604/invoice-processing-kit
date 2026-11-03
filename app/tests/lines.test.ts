@@ -31,3 +31,22 @@ describe("editing line items", () => {
     expect(lineBalances(lines[1])).toBeNull();
   });
 });
+
+describe("amounts as they are printed", () => {
+  it("shows two decimals on line amounts and unit prices (Relecloud $385.60)", () => {
+    const rows = toRows([{ description: "Seats", quantity: 4, unit_price: 96.4, amount: 385.6 }]);
+    expect(rows[0]).toMatchObject({ quantity: "4", unit_price: "96.40", amount: "385.60" });
+    expect(sameAsRead(rows, [{ description: "Seats", quantity: 4, unit_price: 96.4, amount: 385.6 }])).toBe(true);
+  });
+});
+
+describe("a figure from the words in a drawn box", () => {
+  it("takes the money out of the words around it", async () => {
+    const { moneyIn } = await import("../lib/lines");
+    expect(moneyIn("$36.00/user")).toBe("36.00");
+    expect(moneyIn("-$1,980.00")).toBe("-1980.00");
+    expect(moneyIn("(14.40)")).toBe("-14.40");
+    expect(moneyIn("113 Control users")).toBe("113");
+    expect(moneyIn("each")).toBe("each");
+  });
+});

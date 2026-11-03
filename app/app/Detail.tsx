@@ -1,11 +1,11 @@
-import { fromRows, lineBalances, linesSum, sameAsRead, toRows, type LineRow } from "@project/lib/lines";
+import { cellNumber, fromRows, moneyIn, lineBalances, linesSum, sameAsRead, toRows, type LineRow } from "@project/lib/lines";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { postJson } from "./api";
 import DocView, { type FieldBox, type Marked } from "./DocView";
 import type { Check, Label } from "@project/lib/checks";
-import { locate, locateLineParts } from "@project/lib/locate";
+import { lineParts, locate, locateNear, locatePercent, nearAnchor, type LinePart } from "@project/lib/locate";
 import {
-  CURRENCY_CODES, DATE_FIELDS, FIELD_GROUPS, REVIEW_FLOOR, bucketOf, matchesOnFile, nextStep, policyFields, confirmableFlags, findings, flaggedFields, label, linesFlagged, longDate, money, shortLabel,
+  CURRENCY_CODES, DATE_FIELDS, FIELD_GROUPS, REVIEW_FLOOR, bucketOf, matchesOnFile, nextStep, policyFields, billToName, confirmableFlags, fieldText, findings, flaggedFields, label, MONEY_FIELDS, linesFlagged, longDate, money, shortLabel,
   type FieldValue, type Invoice,
 } from "@project/lib/review";
 
@@ -13,7 +13,9 @@ import {
 // it stopped at the top. A reviewer corrects a field where it stands; approving sends only the
 // fields they changed, and the record keeps the value they replaced.
 
-type PageWords = { v: number; pages: Array<{ n: number; w: Array<[string, number, number, number, number, number | null]> }> };
+type PageWords = { v: number; pages: Array<{ n: number; w: Array<[string, number, number, number, number, number | null]> }>;
+  /** Every line, filed by FIN-P when the record keeps only the first ones. */
+  line_items?: Array<{ description?: string; quantity?: number | null; unit_price?: number | null; amount?: number | null }> };
 type Doc = { ok: boolean; content_base64: string; name: string; message: string; words: PageWords | null };
 
 /** The words whose centre falls inside a box, in the order they were read. */
@@ -26,7 +28,11 @@ function wordsIn(words: PageWords | null, box: FieldBox): string {
   }).map(([text]) => text).join(" ");
 }
 
-const MONEY_FINDINGS = new Set(["DUPLICATE_INVOICE", "ALREADY_PAID", "BANK_DETAILS_CHANGED"]);
+/** The parts of a line item, in the order the table shows them. */
+const LINE_PARTS: LinePart[] = ["description", "quantity", "unit_price", "amount"];
+/** Sections shown in full even when the read found nothing in them. */
+const ALWAYS_SHOWN = new Set(["Bill", "Amounts"]);
+const MONEY_FINDINGS = new Set(["DUPLICATE_INVOICE", "POSSIBLE_DUPLICATE", "ALREADY_PAID", "BANK_DETAILS_CHANGED"]);
 const BUCKET_NAMES: Record<string, string> = { needs_review: "Needs review", needs_approval: "Needs approval", approved: "Approved",
   filed: "Filed", rejected: "Rejected" };
 
@@ -105,39 +111,70 @@ export default function Detail({ invoice, onBack, onDecided, all = [], onOpen, c
   // A box the reviewer has just drawn, or one a reviewer drew before, shows as theirs (green).
   const marks: Marked[] = useMemo(() => FIELD_GROUPS.flatMap((g) => g.keys).flatMap((k) => {
     const f = fields[k] as (FieldValue & { bb?: string }) | undefined;
-    const found = !hasStoredBoxes && f && typeof f === "object" && "v" in f
-      ? locate(textWords, f.by === "human" && f.was !== undefined && f.was !== null ? f.was : f.v) : null;
-    const box = boxEdits[k] ?? (f && typeof f === "object" ? f.b : undefined) ?? found ?? undefined;
+    // Bill To is looked for here even beside stored boxes: an older read ran the address into it, so the pipeline never placed it.
+    // A tax rate too: it is found by its percent sign, which the pipeline did not look for before.
+    const found = (!hasStoredBoxes || ((k === "Inv_Bill_To" || k === "Inv_Tax_Rate") && !f?.b)) && f && typeof f === "object" && "v" in f
+      ? (k === "Inv_Tax_Rate" ? locatePercent(pageWords, f.v)
+        : locate(pageWords, k === "Inv_Bill_To" ? billToName(f.v, (fields.Inv_Bill_To_Address_Street as any)?.v)
+          : f.by === "human" && f.was !== undefined && f.was !== null ? f.was : f.v)) : null;
+    // A box drawn during a check is shown as the person's, though the check never changed the record.
+    const checked = check?.boxes?.[k];
+    let box: FieldBox | undefined = boxEdits[k] ?? checked ?? (f && typeof f === "object" ? f.b : undefined) ?? found ?? undefined;
+    // An address part the pipeline boxed in another address (the vendor's city for the customer's)
+    // is looked for again beside its own street; no box is better than one in the wrong address.
+    const part = /^Inv_(.+)_Address_(City|Region|Postal_Code|Country)$/.exec(k);
+    if (box && part && !boxEdits[k] && !checked && f?.bb !== "human") {
+      const street = (fields[`Inv_${part[1]}_Address_Street`] as any)?.b ?? (part[1] === "Bill_To" ? (fields.Inv_Bill_To as any)?.b : undefined);
+      if (street && !nearAnchor(box, street)) box = locateNear(pageWords, f?.v, street) ?? undefined;
+    }
     if (!box) return [];
     const c = f && typeof f.c === "number" ? f.c : null;
-    const tone: Marked["tone"] = boxEdits[k] || f?.by === "human" || f?.bb === "human" || (f as any)?.ok === "human" || confirmedNow.has(k) ? "human" : flagged.has(k) ? "flagged"
+    const tone: Marked["tone"] = boxEdits[k] || checked || f?.by === "human" || f?.bb === "human" || (f as any)?.ok === "human" || confirmedNow.has(k) ? "human" : flagged.has(k) ? "flagged"
       : c !== null && c < REVIEW_FLOOR ? "low" : policy.has(k) ? "policy" : "ok";
     return [{ key: k, label: label(k), box, tone }];
   }).concat(lines.flatMap((l, i): Marked[] => {
     // Lines are found from the page words here, part by part, so every invoice with words on file
-    // shows its lines without being read again. A box a reviewer drew (now, or kept on the line
-    // by an earlier review) replaces them with one box, in the reviewer's colour.
-    const key = `line:${i}`;
-    const drawn = boxEdits[key] ?? (l && l.bb === "human" ? l.b : undefined);
-    if (drawn) return [{ key, label: `Line ${i + 1}`, box: drawn, tone: "human" }];
+    // shows its lines without being read again. A box a reviewer drew, now or kept by an earlier
+    // review, replaces the one found for that part, in the reviewer's colour.
+    // Each part of a line (description, quantity, unit price, amount) is its own box, picked and
+    // redrawn on its own. A whole-line box from an older review stands in for the description.
     const n = (x: unknown) => (typeof x === "number" && isFinite(x) ? x : null);
     const off = lineBalances({ description: "", quantity: n(l.quantity), unit_price: n(l.unit_price), amount: n(l.amount) }) === false;
-    return locateLineParts(pageWords, l).map((box, j) => ({ key, id: `${key}:${j}`, quiet: j > 0,
-      label: `Line ${i + 1}`, box, tone: off ? "flagged" : "ok" }));
-  })), [fields, flagged, boxEdits, confirmedNow, textWords, hasStoredBoxes, lines, pageWords, policy]);
+    const found = new Map(lineParts(pageWords, l).map((p) => [p.part, p.box] as const));
+    const kept: Partial<Record<LinePart, FieldBox>> = l && l.bb === "human"
+      ? { ...(l.b ? { description: l.b } : {}), ...(l.pb ?? {}) } : {};
+    return LINE_PARTS.flatMap((part): Marked[] => {
+      const key = `line:${i}:${part}`;
+      const mine = boxEdits[key] ?? check?.boxes?.[key] ?? kept[part];
+      const box = mine ?? found.get(part);
+      return box ? [{ key, label: label(key), box, tone: mine ? "human" : off ? "flagged" : "ok" }] : [];
+    });
+  })), [fields, flagged, boxEdits, confirmedNow, textWords, hasStoredBoxes, lines, pageWords, policy, check]);
   const boxed = new Set(marks.map((m) => m.key));
 
   // A box drawn with a field selected becomes that field's box, and the words inside it its value.
   function draw(box: FieldBox) {
     if (!active) return;
-    if (active.startsWith("line:")) {
-      // A line's box only says where it is printed; its values are corrected in its cells.
+    const part = /^line:(\d+):(description|quantity|unit_price|amount)$/.exec(active);
+    if (part) {
+      // A box drawn for one part of a line is that part's box, and the words inside it its value.
       setBoxEdits((x) => ({ ...x, [active]: box }));
-      setDrawNote(`Box saved for ${label(active).toLowerCase()}. Correct its values in the line items below if they are wrong.`);
+      const text = wordsIn(pageWords, box);
+      const i = Number(part[1]), key = part[2] as LinePart;
+      if (text) {
+        const value = key === "description" ? text : moneyIn(text);
+        editLine(i, key, value);
+        setDrawNote(`${label(active)} set from the box: “${value}”. Edit it if the words need tidying.`);
+      } else {
+        setDrawNote(`Box saved for ${label(active).toLowerCase()}. No words were read inside it; type the value if it is wrong.`);
+      }
+      inputs.current[active]?.focus();
       return;
     }
     setBoxEdits((x) => ({ ...x, [active]: box }));
-    const text = wordsIn(pageWords, box);
+    const words = wordsIn(pageWords, box);
+    // An amount takes the figure out of the words around it ("$1,116.00", "Total: 1,116.00").
+    const text = words && MONEY_FIELDS.has(active) ? moneyIn(words) : words;
     if (text) {
       setEdits((x) => ({ ...x, [active]: text }));
       setDrawNote(`${label(active)} set from the box: “${text}”. Edit it if the words need tidying.`);
@@ -165,8 +202,27 @@ export default function Detail({ invoice, onBack, onDecided, all = [], onOpen, c
     const iso = (fields[k] as any)?.iso ?? (k === "Inv_Invoice_Date" ? s.invoice_date : k === "Inv_Due_Date" ? s.due_date : null);
     return iso && /^\d{4}-\d{2}-\d{2}$/.test(String(iso)) ? String(iso) : null;
   };
+  // A field as the panel shows it: an amount with its two decimals, Bill To without the address
+  // an older read ran into it.
+  const shown = (k: string, v: unknown): string => k === "Inv_Bill_To"
+    ? billToName(v, (fields.Inv_Bill_To_Address_Street as any)?.v) : fieldText(k, v);
   // Picking the day a date was already read as is not a correction.
-  const changed = Object.keys(edits).filter((k) => edits[k] !== String(fields[k]?.v ?? "") && !(DATE_FIELDS.has(k) && edits[k] === isoOf(k)));
+  // Nor is retyping an amount as it was read ("385.6" for 385.60).
+  const changed = Object.keys(edits).filter((k) => edits[k] !== String(fields[k]?.v ?? "") && edits[k] !== shown(k, fields[k]?.v)
+    && !(DATE_FIELDS.has(k) && edits[k] === isoOf(k))
+    && !(MONEY_FIELDS.has(k) && cellNumber(edits[k]) === cellNumber(String(fields[k]?.v ?? "")))
+    // A rate is the same written with its percent sign ("13%" for 13).
+    && !(k === "Inv_Tax_Rate" && Number.parseFloat(edits[k].replace(/%/g, "")) === Number.parseFloat(String(fields[k]?.v ?? "").replace(/%/g, ""))));
+  // Undo: a field back to how it was read, its box with it; the line items back as read; or everything.
+  const undoField = (k: string) => {
+    setEdits(({ [k]: _, ...rest }) => rest);
+    setBoxEdits(({ [k]: _, ...rest }) => rest);
+  };
+  const undoLines = () => {
+    setLineRows(null);
+    setBoxEdits((x) => Object.fromEntries(Object.entries(x).filter(([k]) => !k.startsWith("line:"))));
+  };
+  const undoAll = () => { setEdits({}); setBoxEdits({}); setLineRows(null); setConfirmedNow(new Set()); setDrawNote(null); };
   const rows = lineRows ?? toRows(lines);
   const parsedLines = fromRows(rows);
   const linesChanged = lineRows !== null && !sameAsRead(lineRows, lines);
@@ -237,17 +293,17 @@ export default function Detail({ invoice, onBack, onDecided, all = [], onOpen, c
       return;
     }
     const labels: Record<string, Label> = {};
-    FIELD_GROUPS.flatMap((g) => presentKeys(g.keys)).forEach((k) => {
+    [...new Set([...FIELD_GROUPS.flatMap((g) => presentKeys(g.keys)), ...changed])].forEach((k) => {
       labels[k] = changed.includes(k) ? (edits[k].trim() === "" ? null : edits[k].trim()) : 1;
     });
     setBusy(true); setResult(null);
     try {
       const r = await postJson<{ ok: boolean; message: string }>("/check", { drive_item_id: invoice.drive_item_id, file_name: invoice.file_name,
-        labels, ...(linesChanged ? { lines: parsedLines.lines } : {}) });
+        labels, ...(linesChanged ? { lines: parsedLines.lines } : {}), ...(reboxed.length ? { boxes: boxEdits } : {}) });
       const wrong = changed.length + (linesChanged ? 1 : 0);
-      setResult({ ok: r.ok, text: r.ok ? `Check saved: ${Object.keys(labels).length - changed.length} fields right${wrong ? `, ${changed.length} corrected${linesChanged ? ", line items corrected" : ""}` : ""}. Nothing was approved or moved.`
+      setResult({ ok: r.ok, text: r.ok ? `Check saved: ${Object.keys(labels).length - changed.length} fields right${wrong ? `, ${changed.length} corrected${linesChanged ? ", line items corrected" : ""}` : ""}${reboxed.length ? `, ${reboxed.length} box${reboxed.length === 1 ? "" : "es"} kept` : ""}. Nothing was approved or moved.`
         : r.message || "The check was not saved." });
-      if (r.ok) { setEdits({}); setLineRows(null); await onChecked?.(); }
+      if (r.ok) { setEdits({}); setLineRows(null); setBoxEdits({}); await onChecked?.(); }
     } catch (e) {
       setResult({ ok: false, text: (e as Error).message });
     } finally {
@@ -325,7 +381,7 @@ export default function Detail({ invoice, onBack, onDecided, all = [], onOpen, c
                   ))}
                 </tbody>
               </table>
-              {!settled && (invoice.validation?.errors ?? []).some((e) => e.code === "DUPLICATE_INVOICE") && (
+              {!settled && (invoice.validation?.errors ?? []).some((e) => e.code === "DUPLICATE_INVOICE" || e.code === "POSSIBLE_DUPLICATE") && (
                 <button type="button" className="ghost" disabled={busy}
                   onClick={() => void decide("reject", `Duplicate of ${matches[0].file_name}`)}>Reject as a duplicate</button>
               )}
@@ -339,30 +395,28 @@ export default function Detail({ invoice, onBack, onDecided, all = [], onOpen, c
           )}
 
           {FIELD_GROUPS.map((g) => {
-            const keys = presentKeys(g.keys);
-            if (!keys.length) return null;
+            // Every field of a section, the empty ones too, so one the read missed can be filled in.
+            // Bill and Amounts always show in full; another section once any of its fields was read.
+            const read = presentKeys(g.keys);
+            if (!read.length && !ALWAYS_SHOWN.has(g.title)) return null;
+            const keys = g.keys;
             const amber = keys.filter((k) => isLow(k) && !confirmedNow.has(k)).length;
             const red = keys.filter((k) => flagged.has(k)).length;
-            return (
-              <details className="group" key={g.title} open={openGroups.has(g.title)}
-                onToggle={(e) => toggleGroup(g.title, (e.currentTarget as HTMLDetailsElement).open)}>
-                <summary><h3>{g.title}</h3>
-                  {red > 0 && <span className="conf flag">{red} to check</span>}
-                  {amber > 0 && <span className="conf lowc">{amber} low confidence</span>}
-                </summary>
-                {keys.map((k) => {
-                  const f = fields[k] as FieldValue & { ok?: string };
+            const fieldRow = (k: string) => {
+                  const f = (read.includes(k) ? fields[k] : { v: null, c: null }) as FieldValue & { ok?: string };
+                  const empty = !read.includes(k);
                   const c = typeof f.c === "number" ? f.c : null;
                   const ticked = confirmedNow.has(k);
                   const low = isLow(k) && !ticked;
-                  const value = edits[k] ?? String(f.v ?? "");
+                  const value = edits[k] ?? shown(k, f.v);
                   return (
                     <label key={k} className={`field ${flagged.has(k) ? "flagged" : ""} ${policy.has(k) ? "policy" : ""} ${low ? "low" : ""} ${ticked ? "confirmed" : ""} ${active === k ? "active" : ""}`}>
                       <span className="field-label">{shortLabel(k)}
                         {c !== null && f.by !== "human" && f.ok !== "human" && <span className="conf">{Math.round(c * 100)}%</span>}
                         {f.by === "human" && <span className="conf human">corrected</span>}
                         {f.ok === "human" && f.by !== "human" && <span className="conf human">confirmed</span>}
-                        {!boxed.has(k) && pdfBytes && marks.length > 0 && <span className="conf none">not found on the page</span>}
+                        {empty ? <span className="conf none">not read</span>
+                          : !boxed.has(k) && pdfBytes && marks.length > 0 && <span className="conf none">not found on the page</span>}
                         {(isLow(k) || ticked || (confirmableRed.has(k) && f.ok !== "human" && f.by !== "human")) && !settled && !checking && !changed.includes(k) && (
                           <button type="button" className={`confirm ${ticked ? "on" : ""}`}
                             title={ticked ? "Undo: not checked yet" : "I checked this against the page and it is right"}
@@ -390,7 +444,11 @@ export default function Detail({ invoice, onBack, onDecided, all = [], onOpen, c
                           onFocus={() => setActive(k)}
                           onChange={(e) => setEdits((x) => ({ ...x, [k]: e.target.value }))} />
                       )}
-                      {f.by === "human" && f.was !== undefined && <small className="muted">was {String(f.was ?? "empty")}</small>}
+                      {f.by === "human" && f.was !== undefined && <small className="muted">was {fieldText(k, f.was ?? "empty")}</small>}
+                      {(changed.includes(k) || boxEdits[k]) && !locked && !busy && (
+                        <button type="button" className="link small undo" title="Put this field back as it was read"
+                          onClick={(e) => { e.preventDefault(); undoField(k); }}>↺ Undo</button>
+                      )}
                       {(() => {
                         // The date as the pipeline read it, beside the date as printed. Rows read before
                         // fields kept it fall back to the summary's.
@@ -405,7 +463,24 @@ export default function Detail({ invoice, onBack, onDecided, all = [], onOpen, c
                       })()}
                     </label>
                   );
-                })}
+            };
+            // Fields the read left empty are offered under "More fields", not listed on every invoice.
+            const shownKeys = keys.filter((k) => read.includes(k) || changed.includes(k) || !!boxEdits[k] || active === k);
+            const moreKeys = keys.filter((k) => !shownKeys.includes(k));
+            return (
+              <details className="group" key={g.title} open={openGroups.has(g.title)}
+                onToggle={(e) => toggleGroup(g.title, (e.currentTarget as HTMLDetailsElement).open)}>
+                <summary><h3>{g.title}</h3>
+                  {red > 0 && <span className="conf flag">{red} to check</span>}
+                  {amber > 0 && <span className="conf lowc">{amber} low confidence</span>}
+                </summary>
+                {shownKeys.map(fieldRow)}
+                {moreKeys.length > 0 && !locked && (
+                  <details className="more-fields">
+                    <summary className="small">More fields ({moreKeys.length}) the read did not find</summary>
+                    {moreKeys.map(fieldRow)}
+                  </details>
+                )}
               </details>
             );
           })}
@@ -431,19 +506,25 @@ export default function Detail({ invoice, onBack, onDecided, all = [], onOpen, c
                       const l = parsedLines.lines[i];
                       const off = lineBalances(l) === false || parsedLines.bad.includes(i);
                       return (
-                        <tr key={i} className={`${off ? "bad" : ""} ${active === `line:${i}` ? "active" : ""}`.trim()}
-                          onClick={() => setActive(`line:${i}`)} onFocus={() => setActive(`line:${i}`)}>
+                        <tr key={i} className={`${off ? "bad" : ""} ${active?.startsWith(`line:${i}:`) ? "active" : ""}`.trim()}>
                           {editable ? <>
-                            <td><input className="cell" value={r.description} aria-label={`Line ${i + 1} description`} ref={(el) => { inputs.current[`line:${i}`] = el; }} onChange={(e) => editLine(i, "description", e.target.value)} /></td>
-                            <td className="num"><input className="cell num" value={r.quantity} aria-label={`Line ${i + 1} quantity`} onChange={(e) => editLine(i, "quantity", e.target.value)} /></td>
-                            <td className="num"><input className="cell num" value={r.unit_price} aria-label={`Line ${i + 1} unit price`} onChange={(e) => editLine(i, "unit_price", e.target.value)} /></td>
-                            <td className="num"><input className="cell num" value={r.amount} aria-label={`Line ${i + 1} amount`} onChange={(e) => editLine(i, "amount", e.target.value)} /></td>
+                            {LINE_PARTS.map((part) => {
+                              const key = `line:${i}:${part}`;
+                              return (
+                                <td key={part} className={`${part === "description" ? "" : "num"} ${active === key ? "part-active" : ""}`.trim()}>
+                                  <input className={`cell ${part === "description" ? "" : "num"}`.trim()} value={r[part]} aria-label={label(key)}
+                                    title={part === "description" ? r.description : undefined}
+                                    ref={(el) => { inputs.current[key] = el; }} onFocus={() => setActive(key)}
+                                    onChange={(e) => editLine(i, part, e.target.value)} />
+                                </td>
+                              );
+                            })}
                             <td><button type="button" className="link small" title="Remove this line" onClick={() => removeLine(i)}>×</button></td>
                           </> : <>
-                            <td>{l.description}</td>
-                            <td className="num">{l.quantity ?? "—"}</td>
-                            <td className="num">{money(l.unit_price, s.currency)}</td>
-                            <td className="num">{money(l.amount, s.currency)}</td>
+                            <td className={active === `line:${i}:description` ? "part-active" : ""} onClick={() => setActive(`line:${i}:description`)}>{l.description}</td>
+                            <td className={`num ${active === `line:${i}:quantity` ? "part-active" : ""}`} onClick={() => setActive(`line:${i}:quantity`)}>{l.quantity ?? "—"}</td>
+                            <td className={`num ${active === `line:${i}:unit_price` ? "part-active" : ""}`} onClick={() => setActive(`line:${i}:unit_price`)}>{money(l.unit_price, s.currency)}</td>
+                            <td className={`num ${active === `line:${i}:amount` ? "part-active" : ""}`} onClick={() => setActive(`line:${i}:amount`)}>{money(l.amount, s.currency)}</td>
                           </>}
                         </tr>
                       );
@@ -453,10 +534,33 @@ export default function Detail({ invoice, onBack, onDecided, all = [], onOpen, c
               </div>
               <p className="small lines-foot">
                 {editable && <button type="button" className="link small" onClick={addLine}>+ Add a line</button>}
+                {editable && (linesChanged || reboxed.some((k) => k.startsWith("line:"))) && (
+                  <button type="button" className="link small undo" onClick={undoLines}>↺ Undo line changes</button>
+                )}
                 <span className={adds === false ? "conf flag" : adds ? "conf human" : "muted"}>
                   Lines add up to {money(sum, s.currency)}{against ? `; ${against.name} ${money(against.n, s.currency)}` : ""}{adds ? " ✓" : ""}
                 </span>
               </p>
+              {(words?.line_items?.length ?? 0) > rows.length && (
+                <details className="all-lines">
+                  <summary className="small">All {words!.line_items!.length} lines on the invoice (only the first {rows.length} are kept on the record; every line was checked)</summary>
+                  <div className="table-wrap">
+                    <table className="lines">
+                      <thead><tr><th>Description</th><th className="num">Qty</th><th className="num">Unit</th><th className="num">Amount</th></tr></thead>
+                      <tbody>
+                        {words!.line_items!.map((l, i) => (
+                          <tr key={i}>
+                            <td>{l.description}</td>
+                            <td className="num">{l.quantity ?? "—"}</td>
+                            <td className="num">{money(l.unit_price, s.currency)}</td>
+                            <td className="num">{money(l.amount, s.currency)}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </details>
+              )}
             </details>
             );
           })()}
@@ -487,7 +591,10 @@ export default function Detail({ invoice, onBack, onDecided, all = [], onOpen, c
             {result && <div className={`banner ${result.ok ? "ok" : "error"}`}>{result.text}</div>}
             <div className="actions">
               <button className="primary" disabled={busy} onClick={() => void saveCheck()}>{busy ? "Saving…" : toCheck !== null ? "Save and next" : "Save check"}</button>
-              <button className="ghost" disabled={busy} onClick={() => { setChecking(false); setEdits({}); setLineRows(null); setResult(null); }}>Stop checking</button>
+              {(changed.length > 0 || reboxed.length > 0 || linesChanged) && (
+                <button type="button" className="ghost" disabled={busy} onClick={undoAll}>↺ Undo all changes</button>
+              )}
+              <button className="ghost" disabled={busy} onClick={() => { setChecking(false); undoAll(); setResult(null); }}>Stop checking</button>
             </div>
           </div>
           ) : (
@@ -511,6 +618,9 @@ export default function Detail({ invoice, onBack, onDecided, all = [], onOpen, c
             </label>
             {result && <div className={`banner ${result.ok ? "ok" : "error"}`}>{result.text}</div>}
             <div className="actions">
+              {(changed.length > 0 || reboxed.length > 0 || linesChanged || confirmedNow.size > 0) && (
+                <button type="button" className="ghost" disabled={busy} onClick={undoAll}>↺ Undo all changes</button>
+              )}
               <button className="primary" disabled={busy} onClick={() => void decide("approve")}>
                 {busy ? "Recording…" : s.payable === false ? "Approve to file" : "Approve for payment"}
               </button>
@@ -537,7 +647,7 @@ function stateLabel(inv: Invoice): string {
 
 const TITLES: Record<string, string> = {
   NOT_A_BILL: "Not a bill.", DUPLICATE_INVOICE: "Duplicate.", ALREADY_PAID: "Already paid.", BANK_DETAILS_CHANGED: "Bank details changed.",
-  VENDOR_IS_CUSTOMER: "Vendor looks wrong.", DOES_NOT_ADD_UP: "Doesn't add up.", SUSPECTED_MISREAD: "Possible misread.",
+  VENDOR_IS_CUSTOMER: "Vendor looks wrong.", BILLED_TO_OTHER_COMPANY: "Addressed to another company.", POSSIBLE_DUPLICATE: "Possible duplicate.", DOES_NOT_ADD_UP: "Doesn't add up.", SUSPECTED_MISREAD: "Possible misread.",
   OVER_APPROVAL_LIMIT: "Over the approval limit.", DUE_DATE_IMPLAUSIBLE: "Due date looks wrong.", DUE_BEFORE_INVOICE: "Due date looks wrong.",
   TAX_RATE_MISMATCH: "Tax doesn't match its rate.", MISSING_REQUIRED: "Missing.", BAD_DATE: "Unreadable date.",
   IBAN_CHECKSUM: "IBAN fails its check.", ROUTING_CHECKSUM: "Routing number fails its check.", VAT_CHECKSUM: "VAT number fails its check.",

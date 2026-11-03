@@ -8,10 +8,10 @@ const inv = (p: any): any => ({ row_id: "1", drive_item_id: p.id ?? "d", file_na
 describe("pipeline metrics", () => {
   const auto = inv({ id: "a", fields: { Inv_Total: { v: 10, c: 0.99 } } });
   const held = inv({ id: "b", state: "pending", errors: [{ code: "OVER_APPROVAL_LIMIT" }] });
-  const reviewedInv = inv({ id: "c", state: "approved", vendor: "Fabrikam", at: "2026-10-20T08:00:00Z",
+  const reviewedInv = inv({ id: "c", state: "approved", vendor: "Wingtip", at: "2026-10-20T08:00:00Z",
     errors: [{ code: "DOES_NOT_ADD_UP" }],
     decisions: [{ decision: "approve", by: "u", at: "2026-10-20T10:00:00Z" }],
-    fields: { Inv_Total: { v: "50", c: 1, by: "human", was: 5, wc: 0.6 }, Inv_Vendor_Name: { v: "Fabrikam", c: 1, ok: "human", oc: 0.7 },
+    fields: { Inv_Total: { v: "50", c: 1, by: "human", was: 5, wc: 0.6 }, Inv_Vendor_Name: { v: "Wingtip", c: 1, ok: "human", oc: 0.7 },
       Inv_Invoice_Number: { v: "1", c: 0.95 }, Inv_Line_Items_Review: { by: "human" }, line_items: [] } });
   const m = metrics([auto, held, reviewedInv]);
 

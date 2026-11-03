@@ -7,9 +7,14 @@ export type LineRow = { description: string; quantity: string; unit_price: strin
 
 const cellText = (n: unknown) => (n === null || n === undefined ? "" : String(n));
 
+/** A money figure as an invoice prints it: 385.6 is "385.60". Anything that is not a number is left as it is. */
+export function moneyText(n: unknown): string {
+  return typeof n === "number" && isFinite(n) ? n.toFixed(2) : cellText(n);
+}
+
 export function toRows(lines: any[]): LineRow[] {
   return lines.map((l) => ({ description: String(l?.description ?? ""), quantity: cellText(l?.quantity),
-    unit_price: cellText(l?.unit_price), amount: cellText(l?.amount) }));
+    unit_price: moneyText(l?.unit_price), amount: moneyText(l?.amount) }));
 }
 
 /** '1,200.50', '$1,200.50', '(150.00)', '-150' -> number; '' -> null; anything else -> NaN. */
@@ -20,6 +25,17 @@ export function cellNumber(s: string): number | null {
   const digits = t.replace(/[()\s,$£€¥-]/g, "");
   if (!/^\d*\.?\d+$/.test(digits)) return NaN;
   return neg ? -parseFloat(digits) : parseFloat(digits);
+}
+
+/**
+ * The figure in some words from the page: "$36.00/user" is "36.00", "-$1,980.00" is "-1980.00",
+ * "(14.40)" is "-14.40". The words as they are when they hold no figure.
+ */
+export function moneyIn(text: string): string {
+  const m = /\(?-?\s*[$£€¥]?\s*\d[\d,]*(?:\.\d+)?\)?/.exec(String(text ?? ""));
+  if (!m) return String(text ?? "").trim();
+  const n = cellNumber(m[0].replace(/\s+/g, ""));
+  return n === null || isNaN(n) ? String(text ?? "").trim() : (Number.isInteger(n) && !/\./.test(m[0]) ? String(n) : n.toFixed(2));
 }
 
 /** The rows as lines, and the rows whose numbers do not read as numbers. */

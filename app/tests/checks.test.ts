@@ -30,9 +30,20 @@ describe("checks of reads", () => {
       { drive_item_id: "b", review_state: "pending", fields: { Inv_Total: { v: 7 } } },
       { drive_item_id: "c", review_state: "auto_approved", fields: { Inv_Total: { v: 1 } } },
     ];
-    const checks = latestChecks([row("a", "t", { Inv_Total: 1, Inv_Vendor_Name: "Acme Inc" }), row("b", "t", { Inv_Total: 1 }, "[]")]);
+    const checks = latestChecks([row("a", "t", { Inv_Total: 1, Inv_Vendor_Name: "Acme.io" }), row("b", "t", { Inv_Total: 1 }, "[]")]);
     const s = scoreChecks(invs, checks);
     expect(s).toMatchObject({ invoices: 2, fields: 3, right: 2, autoInvoices: 1, autoFields: 2, autoRight: 1, linesWrong: 1 });
     expect(s.wrong).toEqual([{ drive_item_id: "a", field: "Inv_Vendor_Name" }]);
+  });
+});
+
+describe("boxes kept with a check", () => {
+  it("are read apart from the labels, so they are never scored as a field", async () => {
+    const { latestChecks } = await import("../lib/checks");
+    const box = { page: 1, left: 0.1, top: 0.2, width: 0.3, height: 0.01 };
+    const m = latestChecks([{ properties: { "OK3JJ6-4B6WAQ": "d", "MNPP84-84E649": JSON.stringify({ Inv_Total: 1, _boxes: { "line:0:amount": box } }),
+      "NGNGBB-E3JGR8": "2026-11-03T00:00:00Z" } }]);
+    expect(m.get("d")!.labels).toEqual({ Inv_Total: 1 });
+    expect(m.get("d")!.boxes).toEqual({ "line:0:amount": box });
   });
 });
