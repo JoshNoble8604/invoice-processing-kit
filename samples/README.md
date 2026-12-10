@@ -21,6 +21,8 @@ Everything in them is invented. That covers companies, people, addresses, phone 
 
 "Pass" means the document is auto-approved. "Filed" means it is recorded but not queued for payment. "Hold" means it goes to needs-review with the code shown.
 
+**New vendors wait for a person first.** On a fresh install no vendor has had anything approved, so every bill here is also held as `NEW_VENDOR` the first time its vendor is seen (except 05 and 07, whose `NEW_BANK_DETAILS` hold already covers it). The table shows the outcome once a vendor is known. To see a "Pass" sample pass, approve that vendor's first bill in the queue, then upload another bill from them (13 after approving 01 is held only as a duplicate). Receipts (12) and credit notes (15) are not held for this. 16 (already paid) is held as `ALREADY_PAID`, plus `NEW_VENDOR` because the vendor's receipt (12) is not an approved bill.
+
 | # | File | What it tests | Expected outcome |
 |---|---|---|---|
 | 01 | `01_brightwater_BW-10482.pdf` | Clean single-page GBP invoice. Lines, subtotal, VAT and total all agree. Net 30 matches the due date. No bank details printed (paid by card). | **Pass** |
@@ -40,7 +42,7 @@ Everything in them is invented. That covers companies, people, addresses, phone 
 | 15 | `15_larkspur_CN-26-0091_credit_note.pdf` | Credit note for £300.24 against invoice LFS-26-1184 (02). | **Filed** (a credit note, not payable). Warning: credits LFS-26-1184, and £4,879.44 is still owed after the credit. |
 | 16 | `16_saltmarsh_SC-3310_already_paid.pdf` | A normal-looking invoice whose receipt (12) is already on file. | **Hold: `ALREADY_PAID`** |
 
-These outcomes were confirmed by running the current `validateInvoice` and `applyPriorFindings` rules on the fields each PDF prints, uploaded in this order with 05 approved. The OCR and LLM steps themselves were not run.
+These outcomes (apart from the `NEW_VENDOR` holds described above) were confirmed by running the `validateInvoice` and `applyPriorFindings` rules on the fields each PDF prints, uploaded in this order with 05 approved. The OCR and LLM steps themselves were not run.
 
 ## Notes
 

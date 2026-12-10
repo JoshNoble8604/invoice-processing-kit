@@ -31,6 +31,8 @@ export default defineConfig({
   config: {
     driveId: "<sharepoint_drive_id>",
     inboxFolderId: "<inbox_folder_id>",
+    wipFolderId: "<wip_folder_id>",
+    processedFolderId: "<processed_folder_id>",
     exceptionsFolderId: "<exceptions_folder_id>",
     evidenceFolderId: "<evidence_folder_id>",
     // The installer prints this: https://<tray project id>-api.trayapp.io/finance-api

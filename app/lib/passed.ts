@@ -32,7 +32,7 @@ export type ChecksView = {
 
 export const CHECK_ORDER = ["is_bill", "required", "page_text", "on_page", "confidence", "currency", "totals", "lines",
   "tax_rate", "dates", "due_date", "vendor", "bill_to", "vat", "iban", "sort_code", "routing", "limit",
-  "duplicate", "paid", "bank"];
+  "duplicate", "paid", "bank", "custom"];
 
 const TITLES: Record<string, string> = {
   is_bill: "It is a bill", required: "Required fields present", page_text: "The page has readable text",
@@ -42,6 +42,7 @@ const TITLES: Record<string, string> = {
   bill_to: "Addressed to us", vat: "VAT number check digits", iban: "IBAN check digits", sort_code: "Sort code is six digits",
   routing: "Routing number check digit", limit: "Within the auto-approval limit",
   duplicate: "Not a duplicate", paid: "Not already paid or credited", bank: "Bank details known for this vendor",
+  custom: "Your own fields read",
 };
 
 /** Why a check that matters did not run, when it can be said from the record. */
@@ -133,6 +134,12 @@ function detailFor(id: string, status: CheckStatus, inv: Invoice, all: Invoice[]
     case "bank":
       return status === "held" ? finding(["BANK_DETAILS_CHANGED", "NEW_BANK_DETAILS"]) ?? "The bank details are not confirmed."
         : `Same bank details as an approved earlier invoice from ${s.vendor_name ?? "this vendor"}.`;
+    case "custom": {
+      if (status === "held") return finding(["CUSTOM_FIELD_MISSING", "CUSTOM_FIELD_UNSURE"]) ?? "A required field of your own was not read.";
+      const mine = Object.keys((inv.fields as any) ?? {}).filter((k) => /^Custom_/.test(k));
+      if (status === "noted") return `Every required field of your own was found; ${(inv.validation?.low_confidence_fields ?? []).filter((l) => /^Custom_/.test(l.field)).map((l) => label(l.field)).join(", ")} not clearly.`;
+      return mine.length ? `${mine.map(label).join(", ")} found on the page.` : "No field of your own is printed on this invoice; none is required.";
+    }
     case "limit":
       return status === "held" ? finding(["OVER_APPROVAL_LIMIT", "NO_APPROVAL_LIMIT"]) ?? "Over the limit."
         : `${money(s.total, cur)} is within the auto-approval limit for ${cur ?? "its currency"}.`;

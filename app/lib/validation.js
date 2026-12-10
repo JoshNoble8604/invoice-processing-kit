@@ -173,13 +173,13 @@ function pageGroups(pageTexts, docType) {
         var plain = String(text || "").replace(/<\?\d{1,3}>/g, "");
         var npis = {}, codes = {}, payments = {};
         if (npiBearing(docType)) {
-            (plain.match(/\d{10}/g) || []).forEach(function (n) {
+            (plain.match(/\d{10}/g) || []).forEach(function(n) {
                 if (npiValid(n)) {
                     npis[n] = true;
                 }
             });
         }
-        (plain.toUpperCase().match(/A-(?:VYN|ZUR)-US-\d{4,6}-\d/g) || []).forEach(function (c) {
+        (plain.toUpperCase().match(/A-(?:VYN|ZUR)-US-\d{4,6}-\d/g) || []).forEach(function(c) {
             codes[c] = true;
         });
         var pay = PAYMENT_LABEL.exec(plain);
@@ -198,7 +198,7 @@ function pageGroups(pageTexts, docType) {
         }
         var clash = false;
         function disjoint(seen, found) {
-            return seen.length && found.length && found.every(function (v) {
+            return seen.length && found.length && found.every(function(v) {
                 return seen.indexOf(v) === -1;
             });
         }
@@ -214,7 +214,7 @@ function pageGroups(pageTexts, docType) {
         return clash;
     }
     var groups = [], current = null, state = null;
-    pages.forEach(function (text, i) {
+    pages.forEach(function(text, i) {
         var pageNo = i + 1;
         var id = identityOf(text);
         if (!current || conflicts(state, id)) {
@@ -223,8 +223,8 @@ function pageGroups(pageTexts, docType) {
             groups.push(current);
         }
         current.push(pageNo);
-        ["npis", "codes", "payments"].forEach(function (kind) {
-            id[kind].forEach(function (v) {
+        ["npis", "codes", "payments"].forEach(function(kind) {
+            id[kind].forEach(function(v) {
                 if (state[kind].indexOf(v) === -1) {
                     state[kind].push(v);
                 }
@@ -260,7 +260,7 @@ function currencyCode(v, vendorCountry) {
     if (iso) {
         return iso[1];
     }
-    var keys = Object.keys(CURRENCY_SYMBOLS).sort(function (a, b) {
+    var keys = Object.keys(CURRENCY_SYMBOLS).sort(function(a, b) {
         return b.length - a.length;
     });
     for (var i = 0; i < keys.length; i++) {
@@ -290,12 +290,12 @@ function invoiceLineBalances(line) {
 function invoiceTotalsFindings(inv) {
     var out = [];
     var lines = inv && inv.line_items || [];
-    var amounts = lines.map(function (l) {
+    var amounts = lines.map(function(l) {
         return parseMoney(l && l.amount);
-    }).filter(function (n) {
+    }).filter(function(n) {
         return n !== null;
     });
-    var summed = amounts.length ? round2(amounts.reduce(function (a, b) {
+    var summed = amounts.length ? round2(amounts.reduce(function(a, b) {
         return a + b;
     }, 0)) : null;
     var unpriced = amounts.length < lines.length;
@@ -307,9 +307,9 @@ function invoiceTotalsFindings(inv) {
     var paid = parseMoney(inv && inv.amount_paid);
     var balance = parseMoney(inv && inv.balance_due);
     if (summed !== null && subtotal !== null) {
-        var gross = round2(amounts.filter(function (n) {
+        var gross = round2(amounts.filter(function(n) {
             return n > 0;
-        }).reduce(function (a, b) {
+        }).reduce(function(a, b) {
             return a + b;
         }, 0));
         var d1 = totalsDiffer("subtotal", summed, subtotal);
@@ -319,8 +319,7 @@ function invoiceTotalsFindings(inv) {
         if (d1 && total !== null && tax && !totalsDiffer("total", summed, total)) {
             d1.soft = true;
             d1.why = "tax_inclusive_lines";
-        }
-        else if (d1 && unpriced) {
+        } else if (d1 && unpriced) {
             d1.soft = true;
             d1.why = "unpriced_lines";
         }
@@ -331,15 +330,15 @@ function invoiceTotalsFindings(inv) {
     var base = subtotal !== null ? subtotal : summed;
     if (base !== null && total !== null) {
         var expectTotal = round2(base - Math.abs(discount || 0) + (tax || 0) + (shipping || 0));
-        if (subtotal === null && discount !== null && amounts.some(function (n) {
+        if (subtotal === null && discount !== null && amounts.some(function(n) {
             return n < 0;
         })) {
             expectTotal = round2(base + (tax || 0) + (shipping || 0));
         }
         var d2 = totalsDiffer("total", expectTotal, total);
-        var negatives = round2(amounts.filter(function (n) {
+        var negatives = round2(amounts.filter(function(n) {
             return n < 0;
-        }).reduce(function (a, b) {
+        }).reduce(function(a, b) {
             return a + b;
         }, 0));
         if (d2 && subtotal !== null && discount === null && negatives < 0 && !totalsDiffer("total", round2(subtotal + negatives + (tax || 0) + (shipping || 0)), total)) {
@@ -371,7 +370,7 @@ function taxRateFinding(subtotal, taxAmount, ratePercent, shipping, discount) {
     }
     var sh = parseMoney(shipping) || 0, di = Math.abs(parseMoney(discount) || 0);
     var bases = [s, round2(s - di + sh), round2(s + sh), round2(s - di)];
-    var fits = bases.some(function (b) {
+    var fits = bases.some(function(b) {
         return Math.abs(round2(t - round2(b * r / 100))) <= MONEY_TOLERANCE;
     });
     if (fits) {
@@ -410,16 +409,15 @@ function parseInvoiceDate(raw, dayFirst) {
         var iso1 = isoDate(y, month, day);
         return iso1 ? { iso: iso1, ambiguous } : null;
     }
-    var words = s.toLowerCase().replace(/,/g, " ").replace(/[\-.\/]/g, " ").replace(/(\d)(st|nd|rd|th)\b/g, "$1").split(/\s+/).filter(function (w) {
+    var words = s.toLowerCase().replace(/,/g, " ").replace(/[\-.\/]/g, " ").replace(/(\d)(st|nd|rd|th)\b/g, "$1").split(/\s+/).filter(function(w) {
         return w && !/^(mon|tue|wed|thu|fri|sat|sun)[a-z]*$/.test(w);
     });
     var mi = -1, nums = [];
-    words.forEach(function (w) {
+    words.forEach(function(w) {
         var k = MONTHS.indexOf(w.slice(0, 3));
         if (k !== -1 && /^[a-z]+$/.test(w)) {
             mi = k;
-        }
-        else if (/^\d+$/.test(w)) {
+        } else if (/^\d+$/.test(w)) {
             nums.push(+w);
         }
     });
@@ -527,7 +525,7 @@ function vendorIsCustomer(vendor, billTo, ownNames) {
     if (b && b.length >= 3 && (v === b || v.indexOf(b) === 0 || b.indexOf(v) === 0)) {
         return "bill_to";
     }
-    var own = (ownNames || []).map(companyKey).filter(function (n) {
+    var own = (ownNames || []).map(companyKey).filter(function(n) {
         return n.length >= 3;
     });
     for (var i = 0; i < own.length; i++) {
@@ -540,7 +538,7 @@ function vendorIsCustomer(vendor, billTo, ownNames) {
 var COMPANY_SUFFIX = /\b(inc|incorporated|ltd|limited|llc|llp|plc|corp|corporation|gmbh|ag|bv|pty|sa)\b\.?/i;
 function billedToOtherCompany(billTo, ownNames) {
     var text = String(billTo || "");
-    var own = (ownNames || []).map(companyKey).filter(function (n) {
+    var own = (ownNames || []).map(companyKey).filter(function(n) {
         return n.length >= 3;
     });
     if (!own.length || !COMPANY_SUFFIX.test(text)) {
@@ -552,7 +550,7 @@ function billedToOtherCompany(billTo, ownNames) {
             return null;
         }
     }
-    var line = text.split(/\n/).filter(function (l) {
+    var line = text.split(/\n/).filter(function(l) {
         return COMPANY_SUFFIX.test(l);
     })[0] || text;
     return line.trim();
@@ -599,32 +597,33 @@ var INVOICE_CHECK_IDS = [
     "limit",
     "duplicate",
     "paid",
-    "bank"
+    "bank",
+    "custom"
 ];
 function totalsCheckable(inv) {
     var lines = inv && inv.line_items || [];
-    var summed = lines.some(function (l) {
+    var summed = lines.some(function(l) {
         return parseMoney(l && l.amount) !== null;
     });
     var subtotal = parseMoney(inv && inv.subtotal), total = parseMoney(inv && inv.total), balance = parseMoney(inv && inv.balance_due);
     return summed && subtotal !== null || (subtotal !== null || summed) && total !== null || total !== null && balance !== null;
 }
 function invoiceChecksRun(inv, confidence, errors, warnings, low, ran) {
-    var has = function (x) {
+    var has = function(x) {
         return x !== null && x !== void 0 && String(x).trim() !== "";
     };
-    var failed = function (codes) {
-        return errors.some(function (e) {
+    var failed = function(codes) {
+        return errors.some(function(e) {
             return codes.indexOf(e.code) !== -1;
         });
     };
-    var noted = function (test) {
-        return warnings.some(function (w) {
+    var noted = function(test) {
+        return warnings.some(function(w) {
             return test(String(w.field || ""));
         });
     };
     var out = {};
-    var put = function (id, codes, warnTest) {
+    var put = function(id, codes, warnTest) {
         out[id] = failed(codes) ? "f" : warnTest && noted(warnTest) ? "w" : "p";
     };
     put("is_bill", ["NOT_A_BILL"]);
@@ -642,17 +641,17 @@ function invoiceChecksRun(inv, confidence, errors, warnings, low, ran) {
         "bank_routing_number",
         "bank_swift"
     ];
-    if (STOPPERS.some(function (k) {
+    if (STOPPERS.some(function(k) {
         return k in confidence && has(inv[k]);
     })) {
-        put("on_page", ["NOT_ON_PAGE"], function (f) {
+        put("on_page", ["NOT_ON_PAGE"], function(f) {
             return f === "currency";
         });
     }
-    if (Object.keys(confidence).some(function (k) {
+    if (Object.keys(confidence).some(function(k) {
         return typeof confidence[k] === "number";
     })) {
-        out.confidence = low.some(function (l) {
+        out.confidence = low.some(function(l) {
             return l.required;
         }) ? "f" : low.length ? "w" : "p";
     }
@@ -660,14 +659,14 @@ function invoiceChecksRun(inv, confidence, errors, warnings, low, ran) {
         put("currency", ["UNKNOWN_CURRENCY"]);
     }
     if (totalsCheckable(inv)) {
-        put("totals", ["DOES_NOT_ADD_UP", "SUSPECTED_MISREAD"], function (f) {
+        put("totals", ["DOES_NOT_ADD_UP", "SUSPECTED_MISREAD"], function(f) {
             return f === "subtotal" || f === "total" || f === "balance_due";
         });
     }
-    if ((inv.line_items || []).some(function (l) {
+    if ((inv.line_items || []).some(function(l) {
         return invoiceLineBalances(l || {});
     })) {
-        out.lines = noted(function (f) {
+        out.lines = noted(function(f) {
             return f.indexOf("line_items[") === 0;
         }) ? "w" : "p";
     }
@@ -675,12 +674,12 @@ function invoiceChecksRun(inv, confidence, errors, warnings, low, ran) {
         put("tax_rate", ["TAX_RATE_MISMATCH"]);
     }
     if (has(inv.invoice_date)) {
-        put("dates", ["BAD_DATE"], function (f) {
+        put("dates", ["BAD_DATE"], function(f) {
             return f === "invoice_date";
         });
     }
     if (ran.dueChecked) {
-        put("due_date", ["DUE_BEFORE_INVOICE", "DUE_DATE_IMPLAUSIBLE", "DUE_DATE_TERMS_MISMATCH"], function (f) {
+        put("due_date", ["DUE_BEFORE_INVOICE", "DUE_DATE_IMPLAUSIBLE", "DUE_DATE_TERMS_MISMATCH"], function(f) {
             return f === "due_date";
         });
     }
@@ -713,7 +712,7 @@ function validateInvoice(inv, confidence, floor, opts) {
     confidence = confidence || {};
     var errors = [], warnings = [], low = [];
     var f = typeof floor === "number" ? floor : DEFAULT_FLOOR;
-    INVOICE_REQUIRED.forEach(function (k) {
+    INVOICE_REQUIRED.forEach(function(k) {
         if (k === "invoice_number" && PAYMENT_KINDS[String(inv.document_kind || "").toLowerCase()]) {
             return;
         }
@@ -722,7 +721,7 @@ function validateInvoice(inv, confidence, floor, opts) {
             errors.push({ field: k, code: "MISSING_REQUIRED", message: k.replace(/_/g, " ") + " was not found" });
         }
     });
-    var blank = function (x) {
+    var blank = function(x) {
         return x === null || x === void 0 || String(x).trim() === "";
     };
     if (!blank(inv.bank_account_number) && blank(inv.bank_name)) {
@@ -737,7 +736,7 @@ function validateInvoice(inv, confidence, floor, opts) {
         unpriced_lines: "some lines print no amount",
         lines_only: "there is no printed subtotal, so the lines may not itemise the whole charge"
     };
-    invoiceTotalsFindings(inv).forEach(function (d) {
+    invoiceTotalsFindings(inv).forEach(function(d) {
         var c = confidence[d.field];
         var totalClean = typeof confidence.total === "number" && confidence.total >= f;
         if (d.soft && totalClean) {
@@ -753,7 +752,7 @@ function validateInvoice(inv, confidence, floor, opts) {
             value: String(d.printed)
         });
     });
-    (inv.line_items || []).forEach(function (line, i) {
+    (inv.line_items || []).forEach(function(line, i) {
         var r = invoiceLineBalances(line);
         if (r && !r.balances) {
             warnings.push({ field: "line_items[" + i + "]", message: "Quantity \xD7 unit price is " + r.expected + ", line shows " + parseMoney(line.amount) });
@@ -774,7 +773,7 @@ function validateInvoice(inv, confidence, floor, opts) {
     var probeInv = parseInvoiceDate(inv.invoice_date, guessDayFirst);
     var probeDue = parseInvoiceDate(inv.due_date, guessDayFirst);
     if (period !== null && probeInv && probeDue && (probeInv.ambiguous || probeDue.ambiguous)) {
-        var fits = [guessDayFirst, !guessDayFirst].filter(function (df) {
+        var fits = [guessDayFirst, !guessDayFirst].filter(function(df) {
             var a = parseInvoiceDate(inv.invoice_date, df), b = parseInvoiceDate(inv.due_date, df);
             return a && b && Math.round((Date.parse(b.iso) - Date.parse(a.iso)) / 864e5) === period;
         });
@@ -789,7 +788,7 @@ function validateInvoice(inv, confidence, floor, opts) {
         errors.push({ field: "invoice_date", code: "BAD_DATE", message: "Invoice date is not a date", value: String(inv.invoice_date) });
     }
     if (!resolvedByTerms) {
-        [["invoice_date", invD], ["due_date", dueD]].forEach(function (p) {
+        [["invoice_date", invD], ["due_date", dueD]].forEach(function(p) {
             if (p[1] && p[1].ambiguous) {
                 warnings.push({ field: p[0], message: "Day and month are both 12 or under; read as " + (dayFirst ? "day/month" : "month/day") + " (" + p[1].iso + ")" });
             }
@@ -801,16 +800,14 @@ function validateInvoice(inv, confidence, floor, opts) {
     var dd = invD && invD.monthOnly ? null : dueDateFinding(invD && invD.iso, dueD && dueD.iso, inv.payment_terms);
     if (dd && dd.code === "DUE_BEFORE_INVOICE") {
         errors.push({ field: "due_date", code: dd.code, message: "Due date is before the invoice date", value: String(inv.due_date) });
-    }
-    else if (dd && dd.severity === "error") {
+    } else if (dd && dd.severity === "error") {
         errors.push({
             field: "due_date",
             code: dd.code,
             value: String(inv.due_date),
             message: "Due " + dd.days + " days after the invoice" + (dd.termsDays !== null ? "; terms say " + dd.termsDays : "") + " \u2014 check the due date against the page"
         });
-    }
-    else if (dd) {
+    } else if (dd) {
         warnings.push({ field: "due_date", message: "Due " + dd.days + " days after the invoice; terms say " + dd.termsDays });
     }
     var who = vendorIsCustomer(inv.vendor_name, inv.bill_to, opts.ownCompanyNames);
@@ -857,14 +854,14 @@ function validateInvoice(inv, confidence, floor, opts) {
         bank_routing_number: 1,
         bank_swift: 1
     };
-    Object.keys(confidence).forEach(function (k) {
+    Object.keys(confidence).forEach(function(k) {
         var c = confidence[k];
         if (typeof c === "number" && c < f && inv[k] !== null && inv[k] !== void 0 && inv[k] !== "") {
             low.push({ field: k, confidence: c, required: !!stoppers[k] });
         }
     });
     var bothUSParties = isUnitedStates(inv.vendor_country) && isUnitedStates(inv.bill_to_country);
-    Object.keys(stoppers).forEach(function (k) {
+    Object.keys(stoppers).forEach(function(k) {
         if (!(k in confidence) || confidence[k] !== null) {
             return;
         }
@@ -908,8 +905,7 @@ function validateInvoice(inv, confidence, floor, opts) {
                 value: String(total),
                 message: "No auto-approval limit is set for " + cur + ", and the vendor and bill-to are not both in the US"
             });
-        }
-        else if (total > limit) {
+        } else if (total > limit) {
             errors.push({
                 field: "total",
                 code: "OVER_APPROVAL_LIMIT",
@@ -926,14 +922,14 @@ function validateInvoice(inv, confidence, floor, opts) {
         limitChecked: !!(payable && limits && total !== null && cur),
         vendorIsCustomer: !!who
     });
-    var blocking = errors.length > 0 || low.some(function (l) {
+    var blocking = errors.length > 0 || low.some(function(l) {
         return l.required;
     });
-    var reason = errors.length ? errors[0].message : low.some(function (l) {
+    var reason = errors.length ? errors[0].message : low.some(function(l) {
         return l.required;
-    }) ? "Low read confidence on " + low.filter(function (l) {
+    }) ? "Low read confidence on " + low.filter(function(l) {
         return l.required;
-    }).map(function (l) {
+    }).map(function(l) {
         return l.field.replace(/_/g, " ");
     }).join(", ") : null;
     return {
@@ -953,7 +949,7 @@ function validateInvoice(inv, confidence, floor, opts) {
 }
 function tokeniseRaw(transcript) {
     var out = [];
-    String(transcript || "").split(/\s+/).forEach(function (tok) {
+    String(transcript || "").split(/\s+/).forEach(function(tok) {
         if (!tok) {
             return;
         }
@@ -981,8 +977,8 @@ function currencyConfidence(raw, value) {
     var iso = /\b([A-Z]{3})\b/.exec(s.toUpperCase());
     var cands = iso ? [iso[1]].concat(CURRENCY_PRINTED[iso[1]] || []) : [s];
     var best = null;
-    raw.forEach(function (tk) {
-        var hit = cands.some(function (c) {
+    raw.forEach(function(tk) {
+        var hit = cands.some(function(c) {
             return /^[A-Z]{3}$/.test(c) ? new RegExp("(^|[^A-Z])" + c + "([^A-Z]|$)").test(tk.t.toUpperCase()) : tk.t.indexOf(c) !== -1;
         });
         if (hit && (best === null || tk.c > best)) {
@@ -993,7 +989,7 @@ function currencyConfidence(raw, value) {
 }
 function dateConfidence(raw, value) {
     var want = {}, monthOnly = false;
-    [true, false].forEach(function (df) {
+    [true, false].forEach(function(df) {
         var p = parseInvoiceDate(value, df);
         if (p) {
             want[p.iso] = true;
@@ -1003,10 +999,10 @@ function dateConfidence(raw, value) {
     if (!Object.keys(want).length) {
         return null;
     }
-    var sep = function (t) {
+    var sep = function(t) {
         return /^[\-\/.,]+$/.test(t);
     };
-    var datey = function (t) {
+    var datey = function(t) {
         return /\d/.test(t) || sep(t) || MONTHS.indexOf(t.toLowerCase().replace(/[^a-z]/g, "").slice(0, 3)) !== -1 || /^(mon|tue|wed|thu|fri|sat|sun)/i.test(t);
     };
     var best = null;
@@ -1021,7 +1017,7 @@ function dateConfidence(raw, value) {
                 lo = raw[i + n].c;
             }
             var s = words.join(" ").replace(/^[(\[]+|[,;:.)\]\-\/\s]+$/g, "");
-            var hit = [true, false].some(function (df) {
+            var hit = [true, false].some(function(df) {
                 var p = parseInvoiceDate(s, df);
                 return p && want[p.iso] && (!p.monthOnly || monthOnly);
             });
@@ -1040,8 +1036,8 @@ function exactRunConfidence(tokens, value, raw) {
     }
     if (raw) {
         var pieces = [];
-        raw.forEach(function (tk) {
-            String(tk.t).split(":").forEach(function (part) {
+        raw.forEach(function(tk) {
+            String(tk.t).split(":").forEach(function(part) {
                 var w = normaliseWord(part);
                 if (w) {
                     pieces.push({ w, c: tk.c });
@@ -1096,7 +1092,7 @@ function invoiceFieldConfidence(tokens, value, field, raw) {
         var grouped = fixed.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
         var tries = [grouped, fixed, String(abs), grouped.replace(/\.00$/, "")];
         var best = null;
-        tries.forEach(function (t) {
+        tries.forEach(function(t) {
             var c = ocrConfidence(tokens, t);
             if (c !== null && (best === null || c > best)) {
                 best = c;
@@ -1108,7 +1104,7 @@ function invoiceFieldConfidence(tokens, value, field, raw) {
     return oc !== null ? oc : exactRunConfidence(tokens, value, raw);
 }
 function invoiceBankRef(inv) {
-    var n = function (v) {
+    var n = function(v) {
         return String(v === null || v === void 0 ? "" : v).toUpperCase().replace(/[\s\-]/g, "");
     };
     var parts = [
@@ -1117,10 +1113,10 @@ function invoiceBankRef(inv) {
         ["sort", n(inv.bank_sort_code)],
         ["aba", n(inv.bank_routing_number)],
         ["swift", n(inv.bank_swift)]
-    ].filter(function (p) {
+    ].filter(function(p) {
         return p[1];
     });
-    return parts.length ? parts.map(function (p) {
+    return parts.length ? parts.map(function(p) {
         return p[0] + ":" + p[1];
     }).join("|") : null;
 }
@@ -1174,15 +1170,15 @@ var ADDRESS_ROLES = ["vendor", "bill_to", "remit_to", "ship_to"];
 var ADDRESS_PARTS = ["street", "city", "region", "postal_code", "country"];
 function flattenAddresses(ex) {
     var out = {};
-    Object.keys(ex || {}).forEach(function (k) {
+    Object.keys(ex || {}).forEach(function(k) {
         out[k] = ex[k];
     });
-    ADDRESS_ROLES.forEach(function (role) {
+    ADDRESS_ROLES.forEach(function(role) {
         var a = out[role + "_address"];
         if (!a || typeof a !== "object" || Array.isArray(a)) {
             return;
         }
-        ADDRESS_PARTS.forEach(function (part) {
+        ADDRESS_PARTS.forEach(function(part) {
             var key = role + "_address_" + part, v = a[part];
             if (out[key] !== void 0 && out[key] !== null && out[key] !== "") {
                 return;
@@ -1205,14 +1201,14 @@ function isUnitedStates(country) {
 }
 function readApprovalLimits(envRows) {
     var limits = {};
-    Object.keys(DEFAULT_AUTO_APPROVE_LIMITS).forEach(function (k) {
+    Object.keys(DEFAULT_AUTO_APPROVE_LIMITS).forEach(function(k) {
         limits[k] = DEFAULT_AUTO_APPROVE_LIMITS[k];
     });
     var legacy = readNumberSetting(envRows, "auto_approve_limit", null);
     if (legacy !== null) {
         limits.USD = legacy;
     }
-    (envRows || []).forEach(function (row) {
+    (envRows || []).forEach(function(row) {
         var p = row && row.properties || {};
         var m = /^auto_approve_limit_([A-Za-z]{3})$/.exec(String(p["Column 1"] || "").trim());
         if (!m) {
@@ -1228,12 +1224,12 @@ function readApprovalLimits(envRows) {
 var DEFAULT_OWN_COMPANY_NAMES = [];
 function readListSetting(envRows, key, fallback) {
     var value = fallback;
-    (envRows || []).forEach(function (row) {
+    (envRows || []).forEach(function(row) {
         var p = row && row.properties || {};
         if (p["Column 1"] !== key) {
             return;
         }
-        var list = String(p["Column 2"] || "").split(",").map(function (x) {
+        var list = String(p["Column 2"] || "").split(",").map(function(x) {
             return x.trim();
         }).filter(Boolean);
         if (list.length) {
@@ -1244,7 +1240,7 @@ function readListSetting(envRows, key, fallback) {
 }
 function readNumberSetting(envRows, key, fallback) {
     var value = fallback;
-    (envRows || []).forEach(function (row) {
+    (envRows || []).forEach(function(row) {
         var p = row && row.properties || {};
         if (p["Column 1"] !== key) {
             return;
@@ -1261,7 +1257,7 @@ function readNumberSetting(envRows, key, fallback) {
     return value;
 }
 function remitToIsBillTo(ex) {
-    var key = function (role) {
+    var key = function(role) {
         var st = normaliseWord(ex[role + "_address_street"]), pc = normaliseWord(ex[role + "_address_postal_code"]);
         return st && pc ? st + "|" + pc : null;
     };
@@ -1287,8 +1283,18 @@ function looksLikeDocumentNumber(n) {
     }
     return !new RegExp("^(" + MONTHS.join("|") + ")[a-z]*\\.?\\s+(\\d{1,2},?\\s+)?\\d{4}(\\s+(receipt|invoice|statement|bill|usage))*$", "i").test(t);
 }
-function shapeInvoiceRecord(ex, transcript, envRows, cls) {
+function shapeInvoiceRecord(ex, transcript, envRows, cls, opts) {
     ex = flattenAddresses(ex || {});
+    opts = opts || {};
+    var fieldState = opts.fields || null;
+    hideFields(fieldState, ex);
+    var learned = Array.isArray(opts.learned) ? opts.learned : [];
+    var learnedField = {};
+    learned.forEach(function(a) {
+        if (a && a.field && a.field !== "line_items" && learnNorm(ex[a.field]) === learnNorm(a.now)) {
+            learnedField[a.field] = a;
+        }
+    });
     var titleAsNumber = ex.invoice_number && !looksLikeDocumentNumber(ex.invoice_number) ? String(ex.invoice_number) : null;
     if (titleAsNumber) {
         ex.invoice_number = null;
@@ -1296,7 +1302,7 @@ function shapeInvoiceRecord(ex, transcript, envRows, cls) {
     ex.bill_to = billToName(ex.bill_to, ex.bill_to_address_street);
     var remitDropped = remitToIsBillTo(ex);
     if (remitDropped) {
-        ADDRESS_PARTS.forEach(function (p) {
+        ADDRESS_PARTS.forEach(function(p) {
             delete ex["remit_to_address_" + p];
         });
     }
@@ -1305,17 +1311,20 @@ function shapeInvoiceRecord(ex, transcript, envRows, cls) {
     var raw = tokeniseRaw(transcript);
     var floor = readFloor(envRows).floor;
     var fields = {}, confidence = {};
-    Object.keys(INVOICE_FIELDS).forEach(function (k) {
+    Object.keys(INVOICE_FIELDS).forEach(function(k) {
         var val = ex[k];
         if (val === void 0 || val === null || val === "") {
             return;
         }
-        var c = invoiceFieldConfidence(tokens, val, k, raw);
+        var c = learnedField[k] ? 1 : invoiceFieldConfidence(tokens, val, k, raw);
         confidence[k] = c;
         fields[INVOICE_FIELDS[k]] = { v: val, c };
+        if (learnedField[k]) {
+            fields[INVOICE_FIELDS[k]].learned = { was: learnedField[k].was, times: learnedField[k].times };
+        }
     });
     var allLines = ex.line_items || [];
-    var shapeLine = function (l) {
+    var shapeLine = function(l) {
         var r = invoiceLineBalances(l || {});
         return {
             description: l && l.description ? String(l.description).slice(0, 140) : "",
@@ -1343,7 +1352,40 @@ function shapeInvoiceRecord(ex, transcript, envRows, cls) {
         v.route = "needs_review";
     }
     v.checks.page_text = noText ? "f" : "p";
-    [["invoice_date", v.invoice_date_iso], ["due_date", v.due_date_iso]].forEach(function (d) {
+    applyFieldSettingsToRecord(fieldState, ex, fields, v, tokens, raw, floor, noText);
+    if (v.route === "needs_review" && !v.review_reason && v.errors.length) {
+        v.review_reason = v.errors[0].message;
+    }
+    var copied = linesFromExample(ex, opts.exampleLines, transcript);
+    if (copied.length) {
+        v.errors.push({
+            field: "line_items",
+            code: "LINE_FROM_EXAMPLE",
+            message: "Line" + (copied.length === 1 ? "" : "s") + ' "' + copied.slice(0, 3).join('", "') + '" match the earlier invoice shown as an example and ' + (copied.length === 1 ? "its amount is" : "their amounts are") + " not printed on this page"
+        });
+        v.route = "needs_review";
+        if (!v.review_reason) {
+            v.review_reason = v.errors[v.errors.length - 1].message;
+        }
+    }
+    learned.forEach(function(a) {
+        if (a && (a.field === "line_items" || learnedField[a.field])) {
+            v.warnings.push({ field: a.field, code: "LEARNED", message: learnedFixMessage(a) });
+        }
+    });
+    var learnedLines = learned.filter(function(a) {
+        return a && a.field === "line_items";
+    });
+    if (learnedLines.length) {
+        fields.line_items_learned = learnedLines.map(function(a) {
+            var o = { rule: a.rule, rows: a.rows, times: a.times };
+            if (a.removed) {
+                o.removed = a.removed;
+            }
+            return o;
+        });
+    }
+    [["invoice_date", v.invoice_date_iso], ["due_date", v.due_date_iso]].forEach(function(d) {
         var f = fields[INVOICE_FIELDS[d[0]]];
         if (!f || !d[1]) {
             return;
@@ -1362,9 +1404,9 @@ function shapeInvoiceRecord(ex, transcript, envRows, cls) {
     if (allLines.length > lines.length) {
         v.warnings.push({ field: "line_items", message: allLines.length + " lines on the invoice; the first " + lines.length + " are shown. All were checked." });
     }
-    var scored = Object.keys(confidence).map(function (k) {
+    var scored = Object.keys(confidence).map(function(k) {
         return confidence[k];
-    }).filter(function (c) {
+    }).filter(function(c) {
         return typeof c === "number";
     });
     return {
@@ -1382,14 +1424,15 @@ function shapeInvoiceRecord(ex, transcript, envRows, cls) {
             invoice_key: v.invoice_key,
             bank_ref: invoiceBankRef(ex),
             paid_invoice_numbers: Array.isArray(ex.paid_invoice_numbers) ? ex.paid_invoice_numbers.map(String) : [],
-            paid_invoice_keys: (Array.isArray(ex.paid_invoice_numbers) ? ex.paid_invoice_numbers : []).map(function (n) {
+            paid_invoice_keys: (Array.isArray(ex.paid_invoice_numbers) ? ex.paid_invoice_numbers : []).map(function(n) {
                 return invoiceKey(ex.vendor_name, n);
             }).filter(Boolean),
             date_order: v.date_order,
             vendor_country: ex.vendor_country || null,
             bill_to_country: ex.bill_to_country || null,
             line_count: allLines.length,
-            mean_confidence: scored.length ? Math.round(scored.reduce(function (a, b) {
+            learned_fixes: learned.length,
+            mean_confidence: scored.length ? Math.round(scored.reduce(function(a, b) {
                 return a + b;
             }, 0) / scored.length * 1e3) / 1e3 : null,
             classification_confidence: typeof cls.classification_confidence === "number" ? cls.classification_confidence : null,
@@ -1413,20 +1456,20 @@ function needsAmountsRetry(ex) {
     return invoiceTotalsFindings(ex || {}).length > 0;
 }
 function amountsGapHint(ex) {
-    return invoiceTotalsFindings(ex || {}).map(function (d) {
+    return invoiceTotalsFindings(ex || {}).map(function(d) {
         var gap = round2(Math.abs(d.difference)).toFixed(2);
         return "Your figures give a " + d.field.replace(/_/g, " ") + " of " + d.summed + ", but the page prints " + d.printed + ": " + gap + (d.difference > 0 ? " too much" : " too little") + ". Look for a line, discount, adjustment, credit, fee or tax of " + gap + " that was missed, counted twice or given the wrong sign.";
     }).join("\n");
 }
 function amountFigures(x) {
     var out = [];
-    (x && x.line_items || []).forEach(function (l) {
+    (x && x.line_items || []).forEach(function(l) {
         var n = parseMoney(l && l.amount);
         if (n !== null) {
             out.push(n);
         }
     });
-    AMOUNT_FIELDS.forEach(function (k) {
+    AMOUNT_FIELDS.forEach(function(k) {
         if (k === "line_items" || k === "tax_rate") {
             return;
         }
@@ -1443,16 +1486,16 @@ function mergeAmountsRetry(ex, retry, transcript) {
         return { ex: base, used: false };
     }
     var merged = {};
-    Object.keys(base).forEach(function (k) {
+    Object.keys(base).forEach(function(k) {
         merged[k] = base[k];
     });
-    AMOUNT_FIELDS.forEach(function (k) {
+    AMOUNT_FIELDS.forEach(function(k) {
         if (retry[k] !== void 0) {
             merged[k] = retry[k];
         }
     });
-    var hard = function (x) {
-        return invoiceTotalsFindings(x).filter(function (d) {
+    var hard = function(x) {
+        return invoiceTotalsFindings(x).filter(function(d) {
             return !d.soft;
         }).length;
     };
@@ -1465,10 +1508,10 @@ function mergeAmountsRetry(ex, retry, transcript) {
     }
     if (transcript !== void 0 && transcript !== null) {
         var tokens = tokenise(transcript);
-        var known = amountFigures(base).map(function (n) {
+        var known = amountFigures(base).map(function(n) {
             return round2(Math.abs(n));
         });
-        var unprinted = amountFigures(merged).filter(function (n) {
+        var unprinted = amountFigures(merged).filter(function(n) {
             var a = round2(Math.abs(n));
             return a !== 0 && known.indexOf(a) === -1 && invoiceFieldConfidence(tokens, a) === null;
         });
@@ -1489,7 +1532,7 @@ function summaryKey(s) {
 function summaryPaidKeys(s) {
     var nums = s && Array.isArray(s.paid_invoice_numbers) ? s.paid_invoice_numbers : null;
     if (nums) {
-        return nums.map(function (n) {
+        return nums.map(function(n) {
             return invoiceKey(s.vendor_name, n);
         }).filter(Boolean);
     }
@@ -1524,7 +1567,7 @@ function priorFindings(current, priors, selfId) {
     var c = current || {};
     var key = summaryKey(c);
     var kind = String(c.document_kind || "invoice");
-    var others = (priors || []).filter(function (p) {
+    var others = (priors || []).filter(function(p) {
         return p && p.summary && p.drive_item_id !== selfId && p.review_state !== "withdrawn";
     });
     var out = {
@@ -1533,6 +1576,7 @@ function priorFindings(current, priors, selfId) {
         paid_by: null,
         bank_changed_from: null,
         bank_new: false,
+        vendor_new: false,
         payments: [],
         credits: [],
         paid_amount: null,
@@ -1545,49 +1589,49 @@ function priorFindings(current, priors, selfId) {
     if (!key) {
         return out;
     }
-    var sameMoney = function (s) {
+    var sameMoney = function(s) {
         return s && typeof s.total === "number" && s.currency && s.currency === c.currency ? Math.abs(s.total) : null;
     };
-    var names = function (s) {
+    var names = function(s) {
         return summaryKey(s) === key || summaryPaidKeys(s).indexOf(key) !== -1;
     };
     if (kind === "credit_note") {
         var vendorKey = keyVendor(key);
-        var invoices = others.filter(function (p) {
+        var invoices = others.filter(function(p) {
             var k = String(p.summary.document_kind || "invoice");
             return !PAYMENT_KINDS[k] && k !== "credit_note" && keyVendor(summaryKey(p.summary)) === vendorKey;
         });
         var credited = summaryPaidKeys(c);
-        var linked = invoices.filter(function (p) {
+        var linked = invoices.filter(function(p) {
             return credited.indexOf(summaryKey(p.summary)) !== -1;
         });
-        var open = linked.length ? [] : invoices.filter(function (p) {
+        var open = linked.length ? [] : invoices.filter(function(p) {
             var pk = summaryKey(p.summary);
-            var settled = others.some(function (q) {
+            var settled = others.some(function(q) {
                 return PAYMENT_KINDS[String(q.summary.document_kind)] && (summaryKey(q.summary) === pk || summaryPaidKeys(q.summary).indexOf(pk) !== -1);
             });
             return p.summary.payable !== false && p.review_state !== "rejected" && !settled;
         });
         var against = linked.length ? linked : open;
-        var row = function (p) {
+        var row = function(p) {
             return { file: p.file_name || p.drive_item_id, invoice_number: p.summary.invoice_number || null, total: sameMoney(p.summary) };
         };
         out.credit_for = linked.map(row);
         out.open_invoices = open.slice(0, 10).map(row);
-        var owed = against.map(function (p) {
+        var owed = against.map(function(p) {
             return sameMoney(p.summary);
         });
-        if (against.length && typeof c.total === "number" && owed.every(function (n) {
+        if (against.length && typeof c.total === "number" && owed.every(function(n) {
             return n !== null;
         })) {
-            out.net_owed = round2(owed.reduce(function (a, b) {
+            out.net_owed = round2(owed.reduce(function(a, b) {
                 return a + b;
             }, 0) - Math.abs(c.total));
         }
     }
     if (!PAYMENT_KINDS[kind] && kind !== "credit_note") {
         var amountKey = keyNumber(key) && c.currency && typeof c.total === "number" ? keyNumber(key) + "|" + c.currency + "|" + c.total : null;
-        others.forEach(function (p) {
+        others.forEach(function(p) {
             var s = p.summary;
             var sKind = String(s.document_kind || "invoice");
             if (PAYMENT_KINDS[sKind]) {
@@ -1609,16 +1653,15 @@ function priorFindings(current, priors, selfId) {
             var pAmount = keyNumber(sKey) && s.currency && typeof s.total === "number" ? keyNumber(sKey) + "|" + s.currency + "|" + s.total : null;
             if (sKey === key || amountKey && pAmount === amountKey) {
                 out.duplicates.push(p.file_name || p.drive_item_id);
-            }
-            else if (nearDuplicate(c, s, key, sKey)) {
+            } else if (nearDuplicate(c, s, key, sKey)) {
                 out.possible_duplicates.push(p.file_name || p.drive_item_id);
             }
         });
     }
-    var sum = function (list) {
-        return list.every(function (x) {
+    var sum = function(list) {
+        return list.every(function(x) {
             return x.amount !== null;
-        }) ? round2(list.reduce(function (a, x) {
+        }) ? round2(list.reduce(function(a, x) {
             return a + x.amount;
         }, 0)) : null;
     };
@@ -1633,24 +1676,29 @@ function priorFindings(current, priors, selfId) {
     }
     if (c.bank_ref) {
         var vendor = keyVendor(key);
-        var known = others.filter(function (p) {
+        var known = others.filter(function(p) {
             return keyVendor(summaryKey(p.summary)) === vendor && p.summary.bank_ref && bankTrusted(p);
         });
         if (!known.length) {
             out.bank_new = c.payable !== false;
-        }
-        else if (!known.some(function (p) {
+        } else if (!known.some(function(p) {
             return p.summary.bank_ref === c.bank_ref;
         })) {
-            known.sort(function (a, b) {
+            known.sort(function(a, b) {
                 return String(b.summary.invoice_date || "").localeCompare(String(a.summary.invoice_date || ""));
             });
             out.bank_changed_from = known[0].file_name || known[0].drive_item_id;
         }
     }
+    if (c.payable !== false && !PAYMENT_KINDS[kind] && kind !== "credit_note" && !out.bank_new) {
+        var vendorNow = keyVendor(key);
+        out.vendor_new = vendorNow !== "" && !others.some(function(p) {
+            return keyVendor(summaryKey(p.summary)) === vendorNow && p.review_state !== "rejected" && bankTrusted(p);
+        });
+    }
     return out;
 }
-function applyPriorFindings(record, priors, selfId) {
+function applyPriorFindings(record, priors, selfId, opts) {
     var r = JSON.parse(JSON.stringify(record || {}));
     r.summary = r.summary || {};
     r.validation = r.validation || {};
@@ -1663,8 +1711,7 @@ function applyPriorFindings(record, priors, selfId) {
             value: String(r.summary.invoice_number || ""),
             message: "Already on file as " + f.duplicates.join(", ") + " \u2014 do not pay twice"
         });
-    }
-    else if (f.possible_duplicates.length) {
+    } else if (f.possible_duplicates.length) {
         errors.push({
             field: "invoice_number",
             code: "POSSIBLE_DUPLICATE",
@@ -1674,8 +1721,8 @@ function applyPriorFindings(record, priors, selfId) {
     }
     var cur = r.summary.currency ? " " + r.summary.currency : "";
     var settledOnFile = f.balance_owed !== null && f.balance_owed <= MONEY_TOLERANCE;
-    var files = function (list2) {
-        return list2.map(function (x) {
+    var files = function(list2) {
+        return list2.map(function(x) {
             return x.file;
         }).join(", ");
     };
@@ -1686,16 +1733,14 @@ function applyPriorFindings(record, priors, selfId) {
             value: String(r.summary.invoice_number || ""),
             message: "A receipt for this invoice is already on file (" + files(f.payments) + ")" + (f.credits.length ? ", and a credit note (" + files(f.credits) + ")" : "")
         });
-    }
-    else if (f.paid_by) {
+    } else if (f.paid_by) {
         errors.push({
             field: "invoice_number",
             code: "PARTLY_PAID",
             value: String(f.balance_owed),
             message: "Partly paid: " + f.paid_amount + cur + " paid by " + files(f.payments) + (f.credits.length ? " and " + f.credited_amount + cur + " credited by " + files(f.credits) : "") + "; " + f.balance_owed + cur + " of " + Math.abs(r.summary.total) + cur + " is still owed"
         });
-    }
-    else if (f.credits.length) {
+    } else if (f.credits.length) {
         errors.push({
             field: "invoice_number",
             code: "CREDIT_NOTE_ON_FILE",
@@ -1706,9 +1751,9 @@ function applyPriorFindings(record, priors, selfId) {
     var warnings = r.validation.warnings = r.validation.warnings || [];
     if (f.credit_for.length || f.open_invoices.length) {
         var list = f.credit_for.length ? f.credit_for : f.open_invoices;
-        warnings.push({ field: "credit_for", message: (f.credit_for.length ? "Credits " : "Not linked to an invoice; open invoices from this vendor: ") + list.map(function (x) {
-                return (x.invoice_number || x.file) + (x.total !== null ? " (" + x.total + cur + ")" : "");
-            }).join(", ") + (f.net_owed !== null ? ". Net owed after this credit: " + f.net_owed + cur : "") });
+        warnings.push({ field: "credit_for", message: (f.credit_for.length ? "Credits " : "Not linked to an invoice; open invoices from this vendor: ") + list.map(function(x) {
+            return (x.invoice_number || x.file) + (x.total !== null ? " (" + x.total + cur + ")" : "");
+        }).join(", ") + (f.net_owed !== null ? ". Net owed after this credit: " + f.net_owed + cur : "") });
     }
     if (f.bank_changed_from) {
         errors.push({
@@ -1724,10 +1769,17 @@ function applyPriorFindings(record, priors, selfId) {
             message: "First bank details on file for " + (r.summary.vendor_name || "this vendor") + " \u2014 confirm them with the vendor on a known number before paying"
         });
     }
+    if (f.vendor_new && !(opts && opts.history)) {
+        errors.push({
+            field: "vendor_name",
+            code: "NEW_VENDOR",
+            message: "First bill from " + (r.summary.vendor_name || "this vendor") + " \u2014 nothing from them has been approved yet, so a person checks the vendor is real before it is paid"
+        });
+    }
     r.summary.prior_findings = f;
     var checks = r.validation.checks = r.validation.checks && typeof r.validation.checks === "object" ? r.validation.checks : {};
-    var heldBy = function (codes) {
-        return errors.some(function (e) {
+    var heldBy = function(codes) {
+        return errors.some(function(e) {
             return codes.indexOf(e.code) !== -1;
         }) ? "f" : "p";
     };
@@ -1739,31 +1791,31 @@ function applyPriorFindings(record, priors, selfId) {
     if (summaryKey(r.summary) && r.summary.bank_ref) {
         checks.bank = heldBy(["BANK_DETAILS_CHANGED", "NEW_BANK_DETAILS"]);
     }
-    var heldFor = { DUPLICATE_INVOICE: 1, POSSIBLE_DUPLICATE: 1, ALREADY_PAID: 1, PARTLY_PAID: 1, CREDIT_NOTE_ON_FILE: 1, BANK_DETAILS_CHANGED: 1, NEW_BANK_DETAILS: 1 };
-    if (errors.some(function (e) {
+    var heldFor = { DUPLICATE_INVOICE: 1, POSSIBLE_DUPLICATE: 1, ALREADY_PAID: 1, PARTLY_PAID: 1, CREDIT_NOTE_ON_FILE: 1, BANK_DETAILS_CHANGED: 1, NEW_BANK_DETAILS: 1, NEW_VENDOR: 1 };
+    if (errors.some(function(e) {
         return heldFor[e.code];
     })) {
         r.review_state = "pending";
         r.summary.route = "needs_review";
-        r.validation.review_reason = (errors.filter(function (e) {
+        r.validation.review_reason = (errors.filter(function(e) {
             return heldFor[e.code];
         })[0] || errors[0]).message;
     }
     return r;
 }
 function recheckAfterWrite(record, rows, selfId, selfRow) {
-    var earlier = (rows || []).filter(function (r) {
+    var earlier = (rows || []).filter(function(r) {
         return r && Number(r.row_id) < Number(selfRow);
     });
     return applyPriorFindings(record, earlier, selfId);
 }
 function backfillPriorFindings(rows) {
-    var ordered = (rows || []).slice().sort(function (a, b) {
+    var ordered = (rows || []).slice().sort(function(a, b) {
         return Number(a.row_id) - Number(b.row_id);
     });
     var changes = [];
     var effective = {};
-    var asPrior = function (r) {
+    var asPrior = function(r) {
         return {
             drive_item_id: r.drive_item_id,
             file_name: r.file_name,
@@ -1771,16 +1823,16 @@ function backfillPriorFindings(rows) {
             review_state: effective[r.row_id] !== void 0 ? effective[r.row_id] : r.review_state
         };
     };
-    ordered.forEach(function (row, i) {
+    ordered.forEach(function(row, i) {
         if (row.review_state !== "auto_approved") {
             return;
         }
         var before = ordered.slice(0, i);
-        var laterReceipts = ordered.slice(i + 1).filter(function (r) {
+        var laterReceipts = ordered.slice(i + 1).filter(function(r) {
             return r.summary && PAYMENT_KINDS[String(r.summary.document_kind || "invoice")];
         });
         var rec = { summary: row.summary, validation: row.validation || { errors: [] }, review_state: row.review_state };
-        var out = applyPriorFindings(rec, before.concat(laterReceipts).map(asPrior), row.drive_item_id);
+        var out = applyPriorFindings(rec, before.concat(laterReceipts).map(asPrior), row.drive_item_id, { history: true });
         if (out.review_state !== row.review_state) {
             effective[row.row_id] = out.review_state;
             changes.push({ row_id: row.row_id, drive_item_id: row.drive_item_id, file_name: row.file_name, record: out });
@@ -1791,7 +1843,7 @@ function backfillPriorFindings(rows) {
 function backfillApprovalLimits(rows, envRows) {
     var limits = readApprovalLimits(envRows);
     var changes = [];
-    (rows || []).forEach(function (row) {
+    (rows || []).forEach(function(row) {
         var s = row && row.summary;
         if (!s || row.review_state !== "auto_approved" || s.payable === false) {
             return;
@@ -1813,7 +1865,7 @@ function backfillApprovalLimits(rows, envRows) {
 }
 var LOOKALIKE = { "0": "o", "1": "l", "i": "l", "|": "l", "5": "s", "8": "b", "2": "z" };
 function foldLookalikes(s) {
-    return String(s || "").toLowerCase().split("").map(function (c) {
+    return String(s || "").toLowerCase().split("").map(function(c) {
         return LOOKALIKE[c] || c;
     }).join("");
 }
@@ -1828,17 +1880,17 @@ function correctFromTextLayer(evidence, rawText) {
         return { evidence: ev, report };
     }
     var exact = {}, byFold = {};
-    layer.forEach(function (t) {
+    layer.forEach(function(t) {
         exact[t] = true;
         var f = foldLookalikes(t);
         byFold[f] = byFold[f] || {};
         byFold[f][t] = true;
     });
     var all = [];
-    (ev.pages || []).forEach(function (p) {
-        (p.blocks || []).forEach(function (b) {
-            (b.lines || []).forEach(function (l) {
-                (l.words || []).forEach(function (w) {
+    (ev.pages || []).forEach(function(p) {
+        (p.blocks || []).forEach(function(b) {
+            (b.lines || []).forEach(function(l) {
+                (l.words || []).forEach(function(w) {
                     if (w && w.text) {
                         all.push(w);
                     }
@@ -1850,7 +1902,7 @@ function correctFromTextLayer(evidence, rawText) {
     if (!all.length) {
         return { evidence: ev, report };
     }
-    var agree = all.filter(function (w) {
+    var agree = all.filter(function(w) {
         return exact[w.text];
     }).length;
     report.agreement = Math.round(agree / all.length * 1e3) / 1e3;
@@ -1868,7 +1920,7 @@ function correctFromTextLayer(evidence, rawText) {
         var c = Object.keys(byFold[foldLookalikes(t)] || {});
         return c.length === 1 ? c[0] : null;
     }
-    all.forEach(function (w) {
+    all.forEach(function(w) {
         var s = spell(w.text);
         if (s === null) {
             return;
@@ -1876,31 +1928,30 @@ function correctFromTextLayer(evidence, rawText) {
         if (s !== w.text) {
             w.text = s;
             report.corrected++;
-        }
-        else {
+        } else {
             report.confirmed++;
         }
         w.confidence = Math.max(typeof w.confidence === "number" ? w.confidence : 0, TEXT_LAYER_CONFIDENCE);
         w.textLayer = true;
     });
     function respell(str) {
-        return String(str || "").split(/(\s+)/).map(function (t) {
+        return String(str || "").split(/(\s+)/).map(function(t) {
             return /^\s*$/.test(t) ? t : spell(t) || t;
         }).join("");
     }
-    (ev.pages || []).forEach(function (p) {
-        (p.blocks || []).forEach(function (b) {
-            (b.lines || []).forEach(function (l) {
-                if ((l.words || []).some(function (w) {
+    (ev.pages || []).forEach(function(p) {
+        (p.blocks || []).forEach(function(b) {
+            (b.lines || []).forEach(function(l) {
+                if ((l.words || []).some(function(w) {
                     return w && w.textLayer;
                 })) {
-                    l.text = l.words.map(function (w) {
+                    l.text = l.words.map(function(w) {
                         return w.text;
                     }).join(" ");
                 }
             });
-            (b.table || []).forEach(function (row) {
-                (row || []).forEach(function (c) {
+            (b.table || []).forEach(function(row) {
+                (row || []).forEach(function(c) {
                     if (c && c.text) {
                         c.text = respell(c.text);
                     }
@@ -1908,7 +1959,7 @@ function correctFromTextLayer(evidence, rawText) {
             });
         });
     });
-    (ev.formFields || []).forEach(function (f) {
+    (ev.formFields || []).forEach(function(f) {
         if (f && f.key && f.key.text) {
             f.key.text = respell(f.key.text);
         }
@@ -1933,7 +1984,7 @@ function withTextLayer(transcript, layer) {
         return t;
     }
     var mark = "<?" + Math.round(TEXT_LAYER_CONFIDENCE * 100) + ">";
-    return t + "\n\n===== PDF TEXT LAYER =====\n" + words.map(function (w) {
+    return t + "\n\n===== PDF TEXT LAYER =====\n" + words.map(function(w) {
         return w + mark;
     }).join(" ");
 }
@@ -1942,8 +1993,7 @@ function humanCorrections(fields) {
     if (typeof f === "string") {
         try {
             f = JSON.parse(f);
-        }
-        catch (e) {
+        } catch (e) {
             f = null;
         }
     }
@@ -1951,14 +2001,14 @@ function humanCorrections(fields) {
         return [];
     }
     var byName = {};
-    Object.keys(INVOICE_FIELDS).forEach(function (k) {
+    Object.keys(INVOICE_FIELDS).forEach(function(k) {
         byName[INVOICE_FIELDS[k]] = k;
     });
-    var empty = function (x) {
+    var empty = function(x) {
         return x === null || x === void 0 || String(x).trim() === "";
     };
     var out = [];
-    Object.keys(f).forEach(function (name) {
+    Object.keys(f).forEach(function(name) {
         var e = f[name];
         if (!e || typeof e !== "object" || e.by !== "human" || !byName[name]) {
             return;
@@ -1980,8 +2030,7 @@ function humanBoxes(fields) {
     if (typeof f === "string") {
         try {
             f = JSON.parse(f);
-        }
-        catch (e) {
+        } catch (e) {
             f = null;
         }
     }
@@ -1989,11 +2038,11 @@ function humanBoxes(fields) {
         return [];
     }
     var byName = {};
-    Object.keys(INVOICE_FIELDS).forEach(function (k) {
+    Object.keys(INVOICE_FIELDS).forEach(function(k) {
         byName[INVOICE_FIELDS[k]] = k;
     });
     var out = [];
-    Object.keys(f).forEach(function (name) {
+    Object.keys(f).forEach(function(name) {
         var e = f[name];
         if (!e || typeof e !== "object" || e.bb !== "human" || !byName[name] || !e.b || typeof e.b.top !== "number") {
             return;
@@ -2003,7 +2052,7 @@ function humanBoxes(fields) {
     return out;
 }
 function boxPlace(b) {
-    var r5 = function (n) {
+    var r5 = function(n) {
         return Math.round(n * 20) * 5;
     };
     return "on page " + (b.page || 1) + ", about " + r5(b.top + b.height / 2) + "% down and " + r5(b.left) + "% across";
@@ -2013,8 +2062,7 @@ function humanConfirmations(fields) {
     if (typeof f === "string") {
         try {
             f = JSON.parse(f);
-        }
-        catch (e) {
+        } catch (e) {
             f = null;
         }
     }
@@ -2022,11 +2070,11 @@ function humanConfirmations(fields) {
         return [];
     }
     var byName = {};
-    Object.keys(INVOICE_FIELDS).forEach(function (k) {
+    Object.keys(INVOICE_FIELDS).forEach(function(k) {
         byName[INVOICE_FIELDS[k]] = k;
     });
     var out = [];
-    Object.keys(f).forEach(function (name) {
+    Object.keys(f).forEach(function(name) {
         var e = f[name];
         if (!e || typeof e !== "object" || e.ok !== "human" || e.by === "human" || !byName[name]) {
             return;
@@ -2041,8 +2089,7 @@ function humanLineCorrection(fields) {
     if (typeof f === "string") {
         try {
             f = JSON.parse(f);
-        }
-        catch (e2) {
+        } catch (e2) {
             f = null;
         }
     }
@@ -2071,7 +2118,7 @@ function lineCorrectionShape(x) {
 }
 function correctionShape(field, was, now) {
     var label = field.replace(/_/g, " ");
-    var empty = function (x) {
+    var empty = function(x) {
         return x === null || x === void 0 || String(x).trim() === "";
     };
     if (empty(was) && !empty(now)) {
@@ -2104,13 +2151,13 @@ function correctionShape(field, was, now) {
                 return "had the wrong sign";
             }
             var ratio = a !== 0 ? Math.abs(b / a) : 0;
-            var scaled = [10, 100, 1e3, 0.1, 0.01, 1e-3].some(function (r) {
+            var scaled = [10, 100, 1e3, 0.1, 0.01, 1e-3].some(function(r) {
                 return Math.abs(ratio - r) < r * 1e-6;
             });
             if (scaled) {
                 return "had its decimal point or thousands separator misread";
             }
-            var digits = function (n) {
+            var digits = function(n) {
                 return String(Math.abs(n).toFixed(2)).replace(/\D/g, "").split("").sort().join("");
             };
             if (digits(a) === digits(b)) {
@@ -2147,13 +2194,12 @@ function promptSafeName(name) {
 function vendorMemory(rows, maxChars) {
     var cap = typeof maxChars === "number" ? maxChars : VENDOR_MEMORY_MAX_CHARS;
     var byVendor = {};
-    (rows || []).forEach(function (r) {
+    (rows || []).forEach(function(r) {
         var s = r && r.summary_json;
         if (typeof s === "string") {
             try {
                 s = JSON.parse(s);
-            }
-            catch (e) {
+            } catch (e) {
                 s = null;
             }
         }
@@ -2163,7 +2209,7 @@ function vendorMemory(rows, maxChars) {
         var confirmed = humanConfirmations(r && r.human_fields);
         var lineFix = humanLineCorrection(r && r.human_fields);
         var vendor = s.vendor_name;
-        fixes.forEach(function (x) {
+        fixes.forEach(function(x) {
             if (x.field === "vendor_name" && x.now) {
                 vendor = x.now;
             }
@@ -2181,7 +2227,7 @@ function vendorMemory(rows, maxChars) {
         if (r.review_state === "approved" || r.review_state === "rejected") {
             v.reviewed++;
         }
-        fixes.forEach(function (x) {
+        fixes.forEach(function(x) {
             var line = x.field.replace(/_/g, " ") + " " + correctionShape(x.field, x.was, x.now);
             v.shapes[line] = (v.shapes[line] || 0) + 1;
             if (at > v.at) {
@@ -2195,14 +2241,14 @@ function vendorMemory(rows, maxChars) {
                 v.at = at;
             }
         }
-        confirmed.forEach(function (x) {
+        confirmed.forEach(function(x) {
             var line = x.field.replace(/_/g, " ") + " was read with low confidence but was correct, as a reviewer confirmed";
             v.shapes[line] = (v.shapes[line] || 0) + 1;
             if (at > v.at) {
                 v.at = at;
             }
         });
-        marked.forEach(function (x) {
+        marked.forEach(function(x) {
             var line = x.field.replace(/_/g, " ") + " is printed " + boxPlace(x.box) + ", as a reviewer marked it";
             v.shapes[line] = (v.shapes[line] || 0) + 1;
             if (at > v.at) {
@@ -2210,20 +2256,20 @@ function vendorMemory(rows, maxChars) {
             }
         });
     });
-    var vendors = Object.keys(byVendor).map(function (k) {
+    var vendors = Object.keys(byVendor).map(function(k) {
         return byVendor[k];
-    }).filter(function (v) {
+    }).filter(function(v) {
         return Object.keys(v.shapes).length;
-    }).sort(function (a, b) {
+    }).sort(function(a, b) {
         return b.at - a.at;
     });
     var text = "", used = 0, count = 0;
-    vendors.forEach(function (v) {
+    vendors.forEach(function(v) {
         var name = promptSafeName(v.name);
         var block = "WHAT REVIEWERS HAVE FOUND ON INVOICES FROM " + name + ". Use only if this invoice is from " + name + ". These describe past reads, never values to copy.\n";
-        Object.keys(v.shapes).sort(function (a, b) {
+        Object.keys(v.shapes).sort(function(a, b) {
             return v.shapes[b] - v.shapes[a] || (a < b ? -1 : 1);
-        }).forEach(function (line) {
+        }).forEach(function(line) {
             block += "- The " + line + " (" + v.shapes[line] + " of " + Math.max(v.reviewed, v.shapes[line]) + " reviewed invoices).\n";
         });
         block += "\n";
@@ -2232,11 +2278,559 @@ function vendorMemory(rows, maxChars) {
         }
         text += block;
         used++;
-        count += Object.keys(v.shapes).reduce(function (n, l) {
+        count += Object.keys(v.shapes).reduce(function(n, l) {
             return n + v.shapes[l];
         }, 0);
     });
     return { text, vendors: used, corrections: count };
+}
+var LEARN_MIN_TIMES = 3;
+var LEARNED_FIELDS = ["vendor_name", "bill_to", "payment_terms"].concat(
+    ["vendor", "bill_to", "remit_to", "ship_to"].reduce(function(out, r) {
+        return out.concat(ADDRESS_PARTS.map(function(p) {
+            return r + "_address_" + p;
+        }));
+    }, [])
+);
+function learnNorm(v) {
+    return v === null || v === void 0 ? "" : String(v).trim().replace(/\s+/g, " ").toLowerCase();
+}
+function looseVendorKey(v) {
+    return learnNorm(v).replace(/[^a-z0-9]/g, "");
+}
+function linePattern(description) {
+    return learnNorm(description).replace(/[0-9]+/g, "#").replace(/[^a-z#]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 60);
+}
+function compactLine(l) {
+    return [
+        String(l && l.description || "").slice(0, 80),
+        l ? l.quantity === void 0 ? null : l.quantity : null,
+        l ? l.unit_price === void 0 ? null : l.unit_price : null,
+        l ? l.amount === void 0 ? null : l.amount : null
+    ];
+}
+function lineFromCompact(c) {
+    return Array.isArray(c) ? { description: c[0], quantity: c[1], unit_price: c[2], amount: c[3] } : c || {};
+}
+function listedRow(e) {
+    var p = e && e.properties || {};
+    var f = null;
+    try {
+        f = p["KA4QOA-PX5KWB"] ? JSON.parse(p["KA4QOA-PX5KWB"]) : null;
+    } catch (x) {
+        f = null;
+    }
+    if (!f || typeof f !== "object" || Array.isArray(f)) {
+        f = null;
+    }
+    var state = p["NGVEEZ-QZYAXK"] || null;
+    var human = null, party = null, linesReview = null, patterns = null;
+    if (f) {
+        Object.keys(f).forEach(function(k) {
+            if (f[k] && typeof f[k] === "object" && (f[k].by === "human" || f[k].bb === "human" || f[k].ok === "human")) {
+                (human = human || {})[k] = f[k];
+            }
+        });
+        if (state === "approved" || state === "rejected" || human) {
+            LEARNED_FIELDS.forEach(function(k) {
+                var e2 = f[INVOICE_FIELDS[k]];
+                if (!e2 || typeof e2 !== "object") {
+                    return;
+                }
+                var keep = { v: e2.v === void 0 ? null : e2.v };
+                ["by", "was", "learned"].forEach(function(x) {
+                    if (e2[x] !== void 0) {
+                        keep[x] = e2[x];
+                    }
+                });
+                (party = party || {})[INVOICE_FIELDS[k]] = keep;
+            });
+            var review = f[LINES_REVIEW_FIELD];
+            if (review && review.by === "human" && Array.isArray(f.line_items_was) && Array.isArray(f.line_items)) {
+                linesReview = { was: f.line_items_was.slice(0, 60).map(compactLine), now: f.line_items.slice(0, 60).map(compactLine) };
+            }
+            if (state === "approved" && Array.isArray(f.line_items)) {
+                var seen = {};
+                patterns = [];
+                f.line_items.forEach(function(l) {
+                    var pt = linePattern(l && l.description);
+                    if (pt && !seen[pt] && patterns.length < 40) {
+                        seen[pt] = 1;
+                        patterns.push(pt);
+                    }
+                });
+            }
+        }
+    }
+    var out = {
+        id: e && e.id,
+        drive_item_id: p["9WE8YL-EPJAO3"] || null,
+        file_name: p["WWO2NY-WRVEGO"] || null,
+        summary_json: p["MYO6LG-5WW64X"] || null,
+        processed_at: p["W2WWD3-ZPLB2B"] || null,
+        review_state: state,
+        human_fields: human
+    };
+    if (party) {
+        out.party = party;
+    }
+    if (linesReview) {
+        out.lines_review = linesReview;
+    }
+    if (patterns) {
+        out.line_patterns = patterns;
+    }
+    return out;
+}
+function readOf(f) {
+    if (!f || typeof f !== "object") {
+        return f;
+    }
+    if (f.learned && typeof f.learned === "object") {
+        return f.learned.was;
+    }
+    return f.by === "human" ? f.was : f.v;
+}
+function rowReadVendor(r) {
+    var f = r && r.party && r.party.Inv_Vendor_Name;
+    if (f) {
+        return readOf(f);
+    }
+    var s = r && r.summary_json;
+    if (typeof s === "string") {
+        try {
+            s = JSON.parse(s);
+        } catch (e) {
+            s = null;
+        }
+    }
+    return s && s.vendor_name;
+}
+function fieldObservation(r, name) {
+    var f = r && r.party && r.party[name];
+    if (!f) {
+        return null;
+    }
+    var read = readOf(f);
+    if (!learnNorm(read)) {
+        return null;
+    }
+    if (f.by === "human" && learnNorm(f.v) !== learnNorm(read)) {
+        return { read, outcome: "changed", to: f.v };
+    }
+    if (f.learned && f.by !== "human") {
+        return null;
+    }
+    if (r.review_state === "approved") {
+        return { read, outcome: "kept" };
+    }
+    return null;
+}
+function lineEdits(review) {
+    var was = (review && review.was || []).map(lineFromCompact);
+    var now = (review && review.now || []).map(lineFromCompact);
+    var key = function(l) {
+        var a = parseMoney(l.amount);
+        return linePattern(l.description) + "|" + (a === null ? "" : a);
+    };
+    var pool = {};
+    now.forEach(function(l, i) {
+        var k = key(l);
+        (pool[k] = pool[k] || []).push(i);
+    });
+    var used = {}, removed = [];
+    was.forEach(function(l, i) {
+        var k = key(l);
+        if (pool[k] && pool[k].length) {
+            used[pool[k].shift()] = 1;
+        } else {
+            removed.push(i);
+        }
+    });
+    var added = now.filter(function(l, i) {
+        return !used[i];
+    });
+    var addedPatterns = {};
+    added.forEach(function(l) {
+        addedPatterns[linePattern(l.description)] = 1;
+    });
+    var out = { removed: {}, added: addedPatterns, merged: false, swapped: false };
+    removed.forEach(function(i) {
+        var l = was[i], pt = linePattern(l.description);
+        if (parseMoney(l.amount) === null && i > 0 && learnNorm(l.description)) {
+            var prev = learnNorm(was[i - 1].description), mine = learnNorm(l.description);
+            var joined = now.some(function(n) {
+                var d = learnNorm(n.description);
+                return d.indexOf(prev) !== -1 && d.indexOf(mine) !== -1;
+            });
+            if (joined) {
+                out.merged = true;
+                return;
+            }
+        }
+        if (pt && !addedPatterns[pt]) {
+            out.removed[pt] = 1;
+        }
+    });
+    was.forEach(function(w) {
+        var q = parseMoney(w.quantity), u = parseMoney(w.unit_price), a = parseMoney(w.amount);
+        if (q === null || u === null || q === u) {
+            return;
+        }
+        if (now.some(function(n) {
+            return parseMoney(n.amount) === a && parseMoney(n.quantity) === u && parseMoney(n.unit_price) === q;
+        })) {
+            out.swapped = true;
+        }
+    });
+    return out;
+}
+function learnedFixes(rows) {
+    var byVendor = {};
+    (rows || []).forEach(function(r) {
+        if (!r || r.review_state === "withdrawn") {
+            return;
+        }
+        var key = looseVendorKey(rowReadVendor(r));
+        if (!key) {
+            return;
+        }
+        (byVendor[key] = byVendor[key] || []).push(r);
+    });
+    var out = { v: 1, fields: {}, lines: {}, names: {} };
+    var passes = function(times, against) {
+        return times >= LEARN_MIN_TIMES && (against === 0 || times > 3 * against);
+    };
+    Object.keys(byVendor).forEach(function(vk) {
+        var list = byVendor[vk];
+        LEARNED_FIELDS.forEach(function(k) {
+            var name = INVOICE_FIELDS[k], byFrom = {};
+            list.forEach(function(r) {
+                var o = fieldObservation(r, name);
+                if (!o) {
+                    return;
+                }
+                var from = learnNorm(o.read);
+                var b = byFrom[from] = byFrom[from] || { seen: 0, to: {} };
+                b.seen++;
+                if (o.outcome === "changed") {
+                    var t = learnNorm(o.to);
+                    var tb = b.to[t] = b.to[t] || { n: 0, latest: null, at: "" };
+                    tb.n++;
+                    var at = String(r.processed_at || "");
+                    if (tb.latest === null || at >= tb.at) {
+                        tb.latest = o.to;
+                        tb.at = at;
+                    }
+                }
+            });
+            Object.keys(byFrom).forEach(function(from) {
+                var b = byFrom[from], best = null;
+                Object.keys(b.to).forEach(function(t) {
+                    if (!best || b.to[t].n > best.n) {
+                        best = b.to[t];
+                    }
+                });
+                if (!best) {
+                    return;
+                }
+                var against = b.seen - best.n;
+                if (!passes(best.n, against)) {
+                    return;
+                }
+                var fv = out.fields[vk] = out.fields[vk] || {};
+                (fv[name] = fv[name] || {})[from] = { to: String(best.latest), times: best.n, against };
+            });
+        });
+        var drop = {}, dropBack = {}, merged = 0, swapped = 0, kept = {};
+        list.forEach(function(r) {
+            if (r.lines_review) {
+                var ed = lineEdits(r.lines_review);
+                Object.keys(ed.removed).forEach(function(pt) {
+                    drop[pt] = (drop[pt] || 0) + 1;
+                });
+                Object.keys(ed.added).forEach(function(pt) {
+                    dropBack[pt] = (dropBack[pt] || 0) + 1;
+                });
+                if (ed.merged) {
+                    merged++;
+                }
+                if (ed.swapped) {
+                    swapped++;
+                }
+            }
+            (r.line_patterns || []).forEach(function(pt) {
+                kept[pt] = (kept[pt] || 0) + 1;
+            });
+        });
+        var rules = [];
+        Object.keys(drop).forEach(function(pt) {
+            var against = (kept[pt] || 0) + (dropBack[pt] || 0);
+            if (passes(drop[pt], against)) {
+                rules.push({ rule: "drop", pattern: pt, times: drop[pt], against });
+            }
+        });
+        if (passes(merged, 0)) {
+            rules.push({ rule: "merge", times: merged, against: 0 });
+        }
+        if (passes(swapped, 0)) {
+            rules.push({ rule: "swap", times: swapped, against: 0 });
+        }
+        if (rules.length) {
+            out.lines[vk] = rules;
+        }
+        if (out.fields[vk] || out.lines[vk]) {
+            var newest = list.slice().sort(function(a, b) {
+                return String(b.processed_at || "") < String(a.processed_at || "") ? -1 : 1;
+            })[0];
+            out.names[vk] = String(rowReadVendor(newest) || vk);
+        }
+    });
+    return out;
+}
+function linesReconcile(ex) {
+    var lines = ex && ex.line_items || [];
+    if (!lines.some(function(l) {
+        return parseMoney(l && l.amount) !== null;
+    })) {
+        return false;
+    }
+    if (parseMoney(ex.subtotal) === null && parseMoney(ex.total) === null) {
+        return false;
+    }
+    return invoiceTotalsFindings(ex).length === 0;
+}
+function applyLearnedFixes(ex, learned) {
+    var x = flattenAddresses(JSON.parse(JSON.stringify(ex || {})));
+    x.bill_to = billToName(x.bill_to, x.bill_to_address_street);
+    var applied = [];
+    if (!learned || typeof learned !== "object") {
+        return { ex: x, applied };
+    }
+    var vk = looseVendorKey(x.vendor_name);
+    if (!vk) {
+        return { ex: x, applied };
+    }
+    var fields = learned.fields && learned.fields[vk] || {};
+    LEARNED_FIELDS.forEach(function(k) {
+        var byFrom = fields[INVOICE_FIELDS[k]];
+        var from = learnNorm(x[k]);
+        if (!byFrom || !from || !byFrom[from]) {
+            return;
+        }
+        var fix = byFrom[from];
+        if (learnNorm(fix.to) === from) {
+            return;
+        }
+        applied.push({ field: k, was: x[k], now: fix.to, times: fix.times, against: fix.against });
+        x[k] = fix.to;
+    });
+    var rules = learned.lines && learned.lines[vk] || [];
+    if (rules.length && Array.isArray(x.line_items) && x.line_items.length) {
+        var lines = x.line_items.map(function(l) {
+            var c = {};
+            Object.keys(l || {}).forEach(function(k) {
+                c[k] = l[k];
+            });
+            return c;
+        });
+        rules.forEach(function(r) {
+            if (r.rule === "merge") {
+                var joined = [], n = 0;
+                lines.forEach(function(l) {
+                    var prev = joined[joined.length - 1];
+                    if (prev && parseMoney(l.amount) === null && parseMoney(l.quantity) === null && parseMoney(l.unit_price) === null && learnNorm(l.description)) {
+                        prev.description = String(prev.description || "") + " " + String(l.description).trim();
+                        n++;
+                    } else {
+                        joined.push(l);
+                    }
+                });
+                if (n) {
+                    lines = joined;
+                    applied.push({ field: "line_items", rule: "merge", rows: n, times: r.times });
+                }
+            }
+            if (r.rule === "swap") {
+                var s = 0;
+                lines.forEach(function(l) {
+                    var q = parseMoney(l.quantity), u = parseMoney(l.unit_price);
+                    if (q !== null && u !== null && q !== Math.round(q) && u === Math.round(u)) {
+                        var t = l.quantity;
+                        l.quantity = l.unit_price;
+                        l.unit_price = t;
+                        s++;
+                    }
+                });
+                if (s) {
+                    applied.push({ field: "line_items", rule: "swap", rows: s, times: r.times });
+                }
+            }
+        });
+        var drops = rules.filter(function(r) {
+            return r.rule === "drop";
+        });
+        if (drops.length) {
+            var gone = [], times = 0, patterns = [];
+            var keep = lines.filter(function(l) {
+                var pt = linePattern(l.description);
+                var r = drops.filter(function(d) {
+                    return d.pattern === pt;
+                })[0];
+                if (!r) {
+                    return true;
+                }
+                gone.push(String(l.description || "").slice(0, 80));
+                times = Math.max(times, r.times);
+                if (patterns.indexOf(pt) === -1) {
+                    patterns.push(pt);
+                }
+                return false;
+            });
+            var trial = {};
+            Object.keys(x).forEach(function(k) {
+                trial[k] = x[k];
+            });
+            trial.line_items = keep;
+            if (gone.length && keep.length && linesReconcile(trial)) {
+                lines = keep;
+                applied.push({ field: "line_items", rule: "drop", pattern: patterns.join("; "), rows: gone.length, removed: gone.slice(0, 5), times });
+            }
+        }
+        x.line_items = lines;
+    }
+    return { ex: x, applied };
+}
+function learnedFixMessage(a) {
+    var n = a.times + " earlier invoice" + (a.times === 1 ? "" : "s") + " from this vendor";
+    if (a.field !== "line_items") {
+        return "Changed " + a.field.replace(/_/g, " ") + ' from "' + String(a.was) + '" to "' + String(a.now) + '", as reviewers did on ' + n;
+    }
+    if (a.rule === "drop") {
+        return "Left out " + a.rows + " row" + (a.rows === 1 ? "" : "s") + ' that are not billed lines ("' + (a.removed || []).join('", "') + '"), as reviewers did on ' + n + "; the lines then add up to the printed totals";
+    }
+    if (a.rule === "merge") {
+        return "Joined " + a.rows + " row" + (a.rows === 1 ? "" : "s") + " with no amount to the line above, as reviewers did on " + n;
+    }
+    return "Swapped quantity and unit price on " + a.rows + " line" + (a.rows === 1 ? "" : "s") + ", as reviewers did on " + n;
+}
+var WORKED_EXAMPLE_MAX_CHARS = 6e3;
+function wordsOnly(text) {
+    return " " + String(text || "").replace(/<\?\d+>/g, " ").toLowerCase().replace(/&/g, " and ").replace(/[^a-z0-9]+/g, " ").trim() + " ";
+}
+function nameWords(name) {
+    return wordsOnly(name).replace(new RegExp(" (inc|incorporated|ltd|limited|llc|plc|corp|corporation|co|gmbh|sa|bv|pty) ", "g"), " ").replace(/\s+/g, " ").trim();
+}
+function workedExampleFor(rows, ocrText, ownNames) {
+    var text = wordsOnly(ocrText);
+    if (text.length < 3) {
+        return null;
+    }
+    var own = (ownNames || DEFAULT_OWN_COMPANY_NAMES).map(nameWords);
+    var best = null;
+    (rows || []).forEach(function(r) {
+        if (!r || !r.lines_review || r.review_state !== "approved" || !r.drive_item_id) {
+            return;
+        }
+        var names = [rowReadVendor(r)];
+        var fv = r.party && r.party.Inv_Vendor_Name;
+        if (fv && fv.v) {
+            names.push(fv.v);
+        }
+        names.forEach(function(nm) {
+            var w = nameWords(nm);
+            if (w.length < 4 || own.indexOf(w) !== -1) {
+                return;
+            }
+            if (text.indexOf(" " + w + " ") === -1) {
+                return;
+            }
+            var at = String(r.processed_at || "");
+            if (!best || w.length > best.len || w.length === best.len && at > best.at) {
+                best = { len: w.length, at, row: r, vendor: String(fv && fv.v || nm) };
+            }
+        });
+    });
+    if (!best) {
+        return null;
+    }
+    return {
+        drive_item_id: best.row.drive_item_id,
+        vendor: best.vendor,
+        file_name: best.row.file_name || null,
+        lines: best.row.lines_review.now
+    };
+}
+function workedExampleText(example, evidence) {
+    if (!example || !Array.isArray(example.lines) || !example.lines.length) {
+        return "";
+    }
+    var page = "";
+    var tables = evidence && Array.isArray(evidence.tables) ? evidence.tables : [];
+    if (tables.length) {
+        page = tables.map(function(t) {
+            return "Table on page " + (t.page || 1) + ":\n" + (t.rows || []).map(function(row) {
+                return (row || []).map(function(c) {
+                    return String(c === null || c === void 0 ? "" : c).replace(/\s+/g, " ").trim();
+                }).join(" | ");
+            }).join("\n");
+        }).join("\n\n");
+    } else if (evidence && Array.isArray(evidence.pages)) {
+        page = transcriptFromWords(evidence).replace(/<\?\d+>/g, "").split("\n").slice(4).join("\n");
+    }
+    var name = String(promptSafeName(example.vendor)).replace(/[.\s]+$/, "");
+    var lines = example.lines.slice(0, 40).map(function(c) {
+        var l = lineFromCompact(c);
+        return JSON.stringify({ description: l.description, quantity: l.quantity, unit_price: l.unit_price, amount: l.amount });
+    }).join("\n");
+    var head = "WORKED EXAMPLE: AN EARLIER INVOICE FROM " + name + ", WITH ITS LINE ITEMS AS A REVIEWER CORRECTED THEM.\nUse it only if this invoice is from " + name + ". It shows how this vendor's layout maps to line items: which printed rows are billed lines and which are not, how a description that wraps onto a second row is joined, and which columns hold the quantity, unit price and amount. Its values belong to that earlier invoice: never copy a description or a figure from it.\n";
+    var linesBlock = "--- EXAMPLE LINE ITEMS, AS CORRECTED ---\n" + lines + "\n--- END WORKED EXAMPLE ---\n";
+    var room = WORKED_EXAMPLE_MAX_CHARS - head.length - linesBlock.length - 60;
+    if (room < 200) {
+        return "";
+    }
+    page = page.trim();
+    if (page.length > room) {
+        page = page.slice(0, room) + "\n[cut]";
+    }
+    return head + (page ? "--- EXAMPLE AS PRINTED ---\n" + page + "\n" : "") + linesBlock;
+}
+function linesFromExample(ex, exampleLines, transcript) {
+    var lines = ex && ex.line_items || [];
+    if (!Array.isArray(exampleLines) || !exampleLines.length || !lines.length) {
+        return [];
+    }
+    var tokens = tokenise(transcript);
+    var theirs = {};
+    exampleLines.forEach(function(c) {
+        var l = lineFromCompact(c), a = parseMoney(l.amount);
+        if (a !== null && a !== 0) {
+            theirs[learnNorm(l.description) + "|" + a] = 1;
+        }
+    });
+    return lines.filter(function(l) {
+        var a = parseMoney(l && l.amount);
+        if (a === null || a === 0 || !theirs[learnNorm(l && l.description) + "|" + a]) {
+            return false;
+        }
+        return invoiceFieldConfidence(tokens, Math.abs(a)) === null;
+    }).map(function(l) {
+        return String(l.description || "").slice(0, 80);
+    });
+}
+function evidenceRecord(evidence, tables, layerText, ocrText) {
+    var out = evidence && typeof evidence === "object" ? pageWords(evidence) : { v: 1, pages: [] };
+    out.v = 2;
+    out.tables = (Array.isArray(tables) ? tables : []).map(function(t) {
+        return { page: t && t.pageNumber || 1, rows: (t && t.rows || []).map(function(r) {
+            return (r && r.cells || []).map(function(c) {
+                return c && c.text !== void 0 && c.text !== null ? String(c.text) : "";
+            });
+        }) };
+    });
+    out.text_layer = layerText ? String(layerText) : "";
+    out.ocr_text = ocrText ? String(ocrText) : "";
+    return out;
 }
 function invoiceRegressionCase(row) {
     if (!row || row.review_state !== "approved" && row.review_state !== "rejected") {
@@ -2246,16 +2840,14 @@ function invoiceRegressionCase(row) {
     if (typeof s === "string") {
         try {
             s = JSON.parse(s);
-        }
-        catch (e) {
+        } catch (e) {
             s = null;
         }
     }
     if (typeof f === "string") {
         try {
             f = JSON.parse(f);
-        }
-        catch (e) {
+        } catch (e) {
             f = null;
         }
     }
@@ -2272,12 +2864,12 @@ function invoiceRegressionCase(row) {
         vendor_country: s.vendor_country || null,
         bill_to_country: s.bill_to_country || null,
         paid_invoice_numbers: s.paid_invoice_numbers || [],
-        line_items: lines.map(function (l) {
+        line_items: lines.map(function(l) {
             return { description: l.description, quantity: l.quantity, unit_price: l.unit_price, amount: l.amount };
         })
     };
     var confidence = {};
-    Object.keys(INVOICE_FIELDS).forEach(function (k) {
+    Object.keys(INVOICE_FIELDS).forEach(function(k) {
         var e = f[INVOICE_FIELDS[k]];
         if (!e || typeof e !== "object") {
             return;
@@ -2293,7 +2885,7 @@ function invoiceRegressionCase(row) {
         file_name: row.file_name || null,
         vendor: s.vendor_name || null,
         decision: row.review_state,
-        corrected: humanCorrections(f).map(function (x) {
+        corrected: humanCorrections(f).map(function(x) {
             return x.field;
         }).concat(linesByHand ? ["line_items"] : []),
         ex,
@@ -2305,16 +2897,14 @@ function reviseAfterReview(summaryJson, fieldsJson) {
     if (typeof s === "string") {
         try {
             s = JSON.parse(s);
-        }
-        catch (e) {
+        } catch (e) {
             s = null;
         }
     }
     if (typeof f === "string") {
         try {
             f = JSON.parse(f);
-        }
-        catch (e) {
+        } catch (e) {
             f = null;
         }
     }
@@ -2327,12 +2917,12 @@ function reviseAfterReview(summaryJson, fieldsJson) {
         vendor_country: s.vendor_country || null,
         bill_to_country: s.bill_to_country || null,
         paid_invoice_numbers: s.paid_invoice_numbers || [],
-        line_items: (Array.isArray(f.line_items) ? f.line_items : []).map(function (l) {
+        line_items: (Array.isArray(f.line_items) ? f.line_items : []).map(function(l) {
             return { description: l.description, quantity: l.quantity, unit_price: l.unit_price, amount: l.amount };
         })
     };
     var confidence = {};
-    Object.keys(INVOICE_FIELDS).forEach(function (k) {
+    Object.keys(INVOICE_FIELDS).forEach(function(k) {
         var e = f[INVOICE_FIELDS[k]];
         if (!e || typeof e !== "object") {
             return;
@@ -2342,7 +2932,7 @@ function reviseAfterReview(summaryJson, fieldsJson) {
     });
     var v = validateInvoice(ex, confidence, DEFAULT_FLOOR, {});
     var summary = {};
-    Object.keys(s).forEach(function (k) {
+    Object.keys(s).forEach(function(k) {
         summary[k] = s[k];
     });
     summary.vendor_name = ex.vendor_name || null;
@@ -2355,7 +2945,7 @@ function reviseAfterReview(summaryJson, fieldsJson) {
     summary.payable = v.payable;
     summary.invoice_key = v.invoice_key;
     summary.bank_ref = invoiceBankRef(ex);
-    summary.paid_invoice_keys = (ex.paid_invoice_numbers || []).map(function (n) {
+    summary.paid_invoice_keys = (ex.paid_invoice_numbers || []).map(function(n) {
         return invoiceKey(ex.vendor_name, n);
     }).filter(Boolean);
     summary.date_order = v.date_order;
@@ -2363,16 +2953,16 @@ function reviseAfterReview(summaryJson, fieldsJson) {
         summary.line_count = ex.line_items.length;
     }
     var fields = {};
-    Object.keys(f).forEach(function (k) {
+    Object.keys(f).forEach(function(k) {
         fields[k] = f[k];
     });
-    [["invoice_date", v.invoice_date_iso], ["due_date", v.due_date_iso]].forEach(function (d) {
+    [["invoice_date", v.invoice_date_iso], ["due_date", v.due_date_iso]].forEach(function(d) {
         var e = fields[INVOICE_FIELDS[d[0]]];
         if (!e || typeof e !== "object") {
             return;
         }
         var copy = {};
-        Object.keys(e).forEach(function (x) {
+        Object.keys(e).forEach(function(x) {
             copy[x] = e[x];
         });
         delete copy.iso;
@@ -2385,7 +2975,7 @@ function reviseAfterReview(summaryJson, fieldsJson) {
         }
         fields[INVOICE_FIELDS[d[0]]] = copy;
     });
-    var changed = ["vendor_name", "invoice_number", "invoice_date", "due_date", "currency", "total", "balance_due", "invoice_key", "bank_ref", "payable"].filter(function (k) {
+    var changed = ["vendor_name", "invoice_number", "invoice_date", "due_date", "currency", "total", "balance_due", "invoice_key", "bank_ref", "payable"].filter(function(k) {
         return JSON.stringify(s[k] === void 0 ? null : s[k]) !== JSON.stringify(summary[k] === void 0 ? null : summary[k]);
     });
     return {
@@ -2401,7 +2991,7 @@ function runInvoiceRegression(c, envRows) {
         ownCompanyNames: readListSetting(envRows, "own_company_names", DEFAULT_OWN_COMPANY_NAMES)
     });
     var codes = {};
-    v.errors.forEach(function (e) {
+    v.errors.forEach(function(e) {
         if (e.code) {
             codes[e.code] = true;
         }
@@ -2410,7 +3000,7 @@ function runInvoiceRegression(c, envRows) {
 }
 function invoiceRegressionSet(rows, envRows) {
     var newest = {};
-    (rows || []).forEach(function (r) {
+    (rows || []).forEach(function(r) {
         var c = invoiceRegressionCase(r);
         if (!c) {
             return;
@@ -2420,7 +3010,7 @@ function invoiceRegressionSet(rows, envRows) {
             newest[c.id] = { at, c };
         }
     });
-    return Object.keys(newest).sort().map(function (k) {
+    return Object.keys(newest).sort().map(function(k) {
         var c = newest[k].c;
         c.expected = runInvoiceRegression(c, envRows);
         return c;
@@ -2428,7 +3018,7 @@ function invoiceRegressionSet(rows, envRows) {
 }
 function checkInvoiceRegressions(cases, envRows) {
     var out = [];
-    (cases || []).forEach(function (c) {
+    (cases || []).forEach(function(c) {
         var got = runInvoiceRegression(c, envRows);
         var want = c.expected || {};
         if (got.route !== want.route || got.codes.join() !== (want.codes || []).join()) {
@@ -2439,10 +3029,10 @@ function checkInvoiceRegressions(cases, envRows) {
 }
 function evidenceWords(evidence) {
     var out = [];
-    (evidence && evidence.pages || []).forEach(function (p) {
-        (p.blocks || []).forEach(function (b) {
-            (b.lines || []).forEach(function (l) {
-                (l.words || []).forEach(function (w) {
+    (evidence && evidence.pages || []).forEach(function(p) {
+        (p.blocks || []).forEach(function(b) {
+            (b.lines || []).forEach(function(l) {
+                (l.words || []).forEach(function(w) {
                     if (!w || !w.text || !w.box || typeof w.box.left !== "number") {
                         return;
                     }
@@ -2458,7 +3048,7 @@ function round4(n) {
 }
 function unionBox(run) {
     var l = 1, t = 1, r = 0, b = 0;
-    run.forEach(function (w) {
+    run.forEach(function(w) {
         l = Math.min(l, w.box.left);
         t = Math.min(t, w.box.top);
         r = Math.max(r, w.box.left + w.box.width);
@@ -2470,7 +3060,7 @@ function locateField(words, value, field, accept) {
     if (value === null || value === void 0 || value === "") {
         return null;
     }
-    var ok = function (bx) {
+    var ok = function(bx) {
         return !accept || accept(bx);
     };
     if (field === "tax_rate") {
@@ -2495,11 +3085,10 @@ function locateField(words, value, field, accept) {
     var targets;
     if (typeof value === "number" && isFinite(value)) {
         var fixed = Math.abs(value).toFixed(2), grouped = fixed.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
-        targets = [grouped, fixed, String(Math.abs(value)), grouped.replace(/\.00$/, "")].filter(function (t) {
+        targets = [grouped, fixed, String(Math.abs(value)), grouped.replace(/\.00$/, "")].filter(function(t) {
             return normaliseWord(t).length >= 3;
         });
-    }
-    else {
+    } else {
         targets = [String(value)];
     }
     for (var k = 0; k < targets.length; k++) {
@@ -2540,13 +3129,13 @@ function locateField(words, value, field, accept) {
     }
     if (field === "invoice_date" || field === "due_date") {
         var want = {};
-        [true, false].forEach(function (df) {
+        [true, false].forEach(function(df) {
             var p = parseInvoiceDate(value, df);
             if (p) {
                 want[p.iso] = true;
             }
         });
-        var datey = function (t) {
+        var datey = function(t) {
             return /^[(\[]?\d{1,4}(st|nd|rd|th)?[\-\/.,:;)\]]*(\d{1,4}[\-\/.,]*)*$/i.test(t) || /^[\-\/.,]+$/.test(t) || MONTHS.indexOf(t.toLowerCase().replace(/[^a-z]/g, "").slice(0, 3)) !== -1 || /^(mon|tue|wed|thu|fri|sat|sun)/i.test(t);
         };
         var best = null;
@@ -2556,10 +3145,10 @@ function locateField(words, value, field, accept) {
                 if (seg[seg.length - 1].page !== seg[0].page || !datey(seg[seg.length - 1].t)) {
                     break;
                 }
-                var str = seg.map(function (x) {
+                var str = seg.map(function(x) {
                     return x.t;
                 }).join(" ").replace(/^[(\[]+|[,;:.)\]\-\/\s]+$/g, "");
-                var hit = [true, false].some(function (df) {
+                var hit = [true, false].some(function(df) {
                     var p = parseInvoiceDate(str, df);
                     return p && want[p.iso] && !p.monthOnly;
                 });
@@ -2579,11 +3168,11 @@ function locateField(words, value, field, accept) {
 }
 function pageWords(evidence) {
     var pages = [];
-    (evidence && evidence.pages || []).forEach(function (p) {
+    (evidence && evidence.pages || []).forEach(function(p) {
         var w = [];
-        (p.blocks || []).forEach(function (b) {
-            (b.lines || []).forEach(function (l) {
-                (l.words || []).forEach(function (x) {
+        (p.blocks || []).forEach(function(b) {
+            (b.lines || []).forEach(function(l) {
+                (l.words || []).forEach(function(x) {
                     if (!x || !x.text || !x.box || typeof x.box.left !== "number") {
                         return;
                     }
@@ -2613,26 +3202,26 @@ function addressPartAccept(k, out) {
     if (!a) {
         return null;
     }
-    return function (bx) {
+    return function(bx) {
         return bx.page === a.page && bx.top >= a.top - 5e-3 && bx.top <= a.top + 0.12 && bx.left >= a.left - 0.05 && bx.left <= a.left + 0.45;
     };
 }
 function invoiceFieldBoxes(fields, evidence) {
     var words = evidenceWords(evidence);
     var out = {};
-    var first = function (k) {
+    var first = function(k) {
         return /_Address_Street$/.test(k) || k === "Inv_Bill_To" ? 0 : 1;
     };
-    Object.keys(fields || {}).sort(function (a, b) {
+    Object.keys(fields || {}).sort(function(a, b) {
         return first(a) - first(b);
-    }).forEach(function (k) {
+    }).forEach(function(k) {
         var f = fields[k];
         if (!f || typeof f !== "object" || Array.isArray(f) || !("v" in f) || !words.length || f.bb === "human") {
             out[k] = f;
             return;
         }
         var byName = null;
-        Object.keys(INVOICE_FIELDS).forEach(function (n) {
+        Object.keys(INVOICE_FIELDS).forEach(function(n) {
             if (INVOICE_FIELDS[n] === k) {
                 byName = n;
             }
@@ -2640,19 +3229,18 @@ function invoiceFieldBoxes(fields, evidence) {
         var accept = addressPartAccept(k, out);
         var box = locateField(words, f.by === "human" && f.was !== void 0 && f.was !== null ? f.was : f.v, byName, accept);
         var copy = {};
-        Object.keys(f).forEach(function (x) {
+        Object.keys(f).forEach(function(x) {
             copy[x] = f[x];
         });
         if (box) {
             copy.b = box;
-        }
-        else if (accept) {
+        } else if (accept) {
             delete copy.b;
         }
         out[k] = copy;
     });
     var ordered = {};
-    Object.keys(fields || {}).forEach(function (k) {
+    Object.keys(fields || {}).forEach(function(k) {
         ordered[k] = out[k];
     });
     return ordered;
@@ -2661,15 +3249,14 @@ function backfillFieldBoxes(fieldsJson, evidence) {
     var fields = null;
     try {
         fields = typeof fieldsJson === "string" ? JSON.parse(fieldsJson) : fieldsJson;
-    }
-    catch (e) {
+    } catch (e) {
         fields = null;
     }
     if (!fields || typeof fields !== "object" || Array.isArray(fields) || !evidence || typeof evidence !== "object") {
         return { fields_json: typeof fieldsJson === "string" ? fieldsJson : JSON.stringify(fieldsJson || {}), words_json: "", boxed: 0 };
     }
     var withBoxes = invoiceFieldBoxes(fields, evidence), boxed = 0;
-    Object.keys(withBoxes).forEach(function (k) {
+    Object.keys(withBoxes).forEach(function(k) {
         var f = withBoxes[k];
         if (f && f.b && !(fields[k] && fields[k].b)) {
             boxed++;
@@ -2679,7 +3266,7 @@ function backfillFieldBoxes(fieldsJson, evidence) {
 }
 function rowsNeedingBoxes(rows) {
     var newest = {};
-    (rows || []).forEach(function (r) {
+    (rows || []).forEach(function(r) {
         var p = r && r.properties || {};
         var d = p["9WE8YL-EPJAO3"];
         if (!d) {
@@ -2691,28 +3278,27 @@ function rowsNeedingBoxes(rows) {
         }
     });
     var out = [];
-    Object.keys(newest).forEach(function (d) {
+    Object.keys(newest).forEach(function(d) {
         var r = newest[d].r, p = r.properties, f = null;
         try {
             f = JSON.parse(p["KA4QOA-PX5KWB"]);
-        }
-        catch (e) {
+        } catch (e) {
             f = null;
         }
         if (!f || typeof f !== "object") {
             return;
         }
-        var keys = Object.keys(f).filter(function (k) {
+        var keys = Object.keys(f).filter(function(k) {
             return f[k] && typeof f[k] === "object" && !Array.isArray(f[k]) && "v" in f[k];
         });
-        if (!keys.length || keys.some(function (k) {
+        if (!keys.length || keys.some(function(k) {
             return f[k].b;
         })) {
             return;
         }
         out.push({ row_id: String(r.id), drive_item_id: d, file_name: p["WWO2NY-WRVEGO"] || null, fields_json: p["KA4QOA-PX5KWB"] });
     });
-    out.sort(function (a, b) {
+    out.sort(function(a, b) {
         return Number(a.row_id) - Number(b.row_id);
     });
     return out;
@@ -2724,8 +3310,7 @@ function fitFieldsToCell(fields, max) {
     if (typeof f === "string") {
         try {
             f = JSON.parse(f);
-        }
-        catch (e) {
+        } catch (e) {
             return { fields, dropped: [] };
         }
     }
@@ -2734,18 +3319,18 @@ function fitFieldsToCell(fields, max) {
     }
     var out = JSON.parse(JSON.stringify(f));
     var dropped = [];
-    var size = function () {
+    var size = function() {
         return JSON.stringify(out).length;
     };
     if (size() <= cap) {
         return { fields: out, dropped };
     }
-    var keys = function (re) {
-        return Object.keys(out).filter(function (k) {
+    var keys = function(re) {
+        return Object.keys(out).filter(function(k) {
             return re.test(k);
         });
     };
-    var unbox = function (k) {
+    var unbox = function(k) {
         if (out[k] && out[k].b && out[k].bb !== "human") {
             delete out[k].b;
             return true;
@@ -2753,68 +3338,68 @@ function fitFieldsToCell(fields, max) {
         return false;
     };
     var steps = [
-        ["reviewer-replaced lines", function () {
-                if (out.line_items_was !== void 0) {
-                    delete out.line_items_was;
-                    return true;
+        ["reviewer-replaced lines", function() {
+            if (out.line_items_was !== void 0) {
+                delete out.line_items_was;
+                return true;
+            }
+            return false;
+        }],
+        ["old bill-to block", function() {
+            var e = out.Inv_Bill_To;
+            if (e && e.was_block !== void 0) {
+                delete e.was_block;
+                return true;
+            }
+            return false;
+        }],
+        ["ship-to address boxes", function() {
+            return keys(/^Inv_Ship_To_Address_/).map(unbox).some(Boolean);
+        }],
+        ["bill-to address boxes", function() {
+            return keys(/^Inv_Bill_To_Address_/).map(unbox).some(Boolean);
+        }],
+        ["remit-to address boxes", function() {
+            return keys(/^Inv_Remit_To_Address_/).map(unbox).some(Boolean);
+        }],
+        ["vendor address boxes", function() {
+            return keys(/^Inv_Vendor_Address_/).map(unbox).some(Boolean);
+        }],
+        ["ship-to address", function() {
+            var k = keys(/^Inv_Ship_To_Address_/);
+            k.forEach(function(x) {
+                delete out[x];
+            });
+            return k.length > 0;
+        }],
+        ["long line descriptions", function() {
+            var cut = false;
+            (out.line_items || []).forEach(function(l) {
+                if (l && l.description && l.description.length > 60) {
+                    l.description = l.description.slice(0, 57) + "...";
+                    cut = true;
                 }
-                return false;
-            }],
-        ["old bill-to block", function () {
-                var e = out.Inv_Bill_To;
-                if (e && e.was_block !== void 0) {
-                    delete e.was_block;
-                    return true;
-                }
-                return false;
-            }],
-        ["ship-to address boxes", function () {
-                return keys(/^Inv_Ship_To_Address_/).map(unbox).some(Boolean);
-            }],
-        ["bill-to address boxes", function () {
-                return keys(/^Inv_Bill_To_Address_/).map(unbox).some(Boolean);
-            }],
-        ["remit-to address boxes", function () {
-                return keys(/^Inv_Remit_To_Address_/).map(unbox).some(Boolean);
-            }],
-        ["vendor address boxes", function () {
-                return keys(/^Inv_Vendor_Address_/).map(unbox).some(Boolean);
-            }],
-        ["ship-to address", function () {
-                var k = keys(/^Inv_Ship_To_Address_/);
-                k.forEach(function (x) {
-                    delete out[x];
-                });
-                return k.length > 0;
-            }],
-        ["long line descriptions", function () {
-                var cut = false;
-                (out.line_items || []).forEach(function (l) {
-                    if (l && l.description && l.description.length > 60) {
-                        l.description = l.description.slice(0, 57) + "...";
-                        cut = true;
-                    }
-                });
-                return cut;
-            }],
-        ["boxes on fields that do not decide the payment", function () {
-                var keep = {
-                    Inv_Vendor_Name: 1,
-                    Inv_Invoice_Number: 1,
-                    Inv_Invoice_Date: 1,
-                    Inv_Due_Date: 1,
-                    Inv_Total: 1,
-                    Inv_Currency: 1,
-                    Inv_Bank_Account_Number: 1,
-                    Inv_Bank_IBAN: 1,
-                    Inv_Bank_Sort_Code: 1,
-                    Inv_Bank_Routing_Number: 1,
-                    Inv_Bank_SWIFT: 1
-                };
-                return Object.keys(out).filter(function (k) {
-                    return !keep[k];
-                }).map(unbox).some(Boolean);
-            }]
+            });
+            return cut;
+        }],
+        ["boxes on fields that do not decide the payment", function() {
+            var keep = {
+                Inv_Vendor_Name: 1,
+                Inv_Invoice_Number: 1,
+                Inv_Invoice_Date: 1,
+                Inv_Due_Date: 1,
+                Inv_Total: 1,
+                Inv_Currency: 1,
+                Inv_Bank_Account_Number: 1,
+                Inv_Bank_IBAN: 1,
+                Inv_Bank_Sort_Code: 1,
+                Inv_Bank_Routing_Number: 1,
+                Inv_Bank_SWIFT: 1
+            };
+            return Object.keys(out).filter(function(k) {
+                return !keep[k];
+            }).map(unbox).some(Boolean);
+        }]
     ];
     out._fit = { dropped };
     for (var i = 0; i < steps.length && size() > cap; i++) {
@@ -2847,10 +3432,10 @@ function transcriptFromWords(words) {
         "The document has " + pages.length + " page" + (pages.length === 1 ? "" : "s") + ", marked below.",
         ""
     ];
-    pages.forEach(function (p) {
+    pages.forEach(function(p) {
         out.push("===== PAGE " + (p.n || 1) + " =====");
         var line = [], lastTop = null, lastH = 0;
-        (p.w || []).forEach(function (w) {
+        (p.w || []).forEach(function(w) {
             var text = String(w[0] || ""), top = Number(w[2]) || 0, h = Number(w[4]) || 0, c = w[5];
             if (!text) {
                 return;
@@ -2871,14 +3456,14 @@ function transcriptFromWords(words) {
 }
 function evidenceFromWords(words) {
     return {
-        pages: (words && words.pages || []).map(function (p) {
-            return { number: p.n || 1, blocks: [{ kind: "text", lines: [{ words: (p.w || []).map(function (w) {
-                                    return {
-                                        text: String(w[0] || ""),
-                                        confidence: typeof w[5] === "number" ? w[5] : null,
-                                        box: { left: Number(w[1]), top: Number(w[2]), width: Number(w[3]), height: Number(w[4]) }
-                                    };
-                                }) }] }] };
+        pages: (words && words.pages || []).map(function(p) {
+            return { number: p.n || 1, blocks: [{ kind: "text", lines: [{ words: (p.w || []).map(function(w) {
+                return {
+                    text: String(w[0] || ""),
+                    confidence: typeof w[5] === "number" ? w[5] : null,
+                    box: { left: Number(w[1]), top: Number(w[2]), width: Number(w[3]), height: Number(w[4]) }
+                };
+            }) }] }] };
         })
     };
 }
@@ -2887,16 +3472,14 @@ function refreshFromReread(oldFields, newFields) {
     if (typeof o === "string") {
         try {
             o = JSON.parse(o);
-        }
-        catch (e) {
+        } catch (e) {
             o = null;
         }
     }
     if (typeof n === "string") {
         try {
             n = JSON.parse(n);
-        }
-        catch (e) {
+        } catch (e) {
             n = null;
         }
     }
@@ -2904,13 +3487,13 @@ function refreshFromReread(oldFields, newFields) {
         return null;
     }
     var out = {}, added = [];
-    Object.keys(o).forEach(function (k) {
+    Object.keys(o).forEach(function(k) {
         out[k] = o[k];
     });
-    var touched = function (e) {
+    var touched = function(e) {
         return e && (e.by === "human" || e.ok === "human" || e.bb === "human");
     };
-    Object.keys(INVOICE_FIELDS).forEach(function (name) {
+    Object.keys(INVOICE_FIELDS).forEach(function(name) {
         var k = INVOICE_FIELDS[name], was = o[k], now = n[k];
         if (!now || typeof now !== "object" || !("v" in now)) {
             return;
@@ -2925,7 +3508,7 @@ function refreshFromReread(oldFields, newFields) {
         }
         if ((name === "invoice_date" || name === "due_date") && !was.iso && now.iso && normaliseWord(was.v) === normaliseWord(now.v)) {
             var d = {};
-            Object.keys(was).forEach(function (x) {
+            Object.keys(was).forEach(function(x) {
                 d[x] = was[x];
             });
             d.iso = now.iso;
@@ -2939,7 +3522,7 @@ function refreshFromReread(oldFields, newFields) {
             var trimmed = billToName(was.v, n.Inv_Bill_To_Address_Street && n.Inv_Bill_To_Address_Street.v);
             if (trimmed !== was.v) {
                 var b = {};
-                Object.keys(was).forEach(function (x) {
+                Object.keys(was).forEach(function(x) {
                     b[x] = was[x];
                 });
                 b.v = trimmed;
@@ -2952,12 +3535,12 @@ function refreshFromReread(oldFields, newFields) {
             }
         }
     });
-    out._reread = { at: (new Date()).toISOString(), added: added.length };
+    out._reread = { at: (/* @__PURE__ */ new Date()).toISOString(), added: added.length };
     return { fields: out, added };
 }
 function rowsNeedingReread(rows) {
     var newest = {};
-    (rows || []).forEach(function (r) {
+    (rows || []).forEach(function(r) {
         var p = r && r.properties || {};
         var d = p["9WE8YL-EPJAO3"];
         if (!d) {
@@ -2969,25 +3552,24 @@ function rowsNeedingReread(rows) {
         }
     });
     var out = [];
-    Object.keys(newest).forEach(function (d) {
+    Object.keys(newest).forEach(function(d) {
         var r = newest[d].r, p = r.properties, f = null;
         try {
             f = JSON.parse(p["KA4QOA-PX5KWB"]);
-        }
-        catch (e) {
+        } catch (e) {
             f = null;
         }
         if (!f || typeof f !== "object" || f._reread) {
             return;
         }
-        if (Object.keys(f).some(function (k) {
+        if (Object.keys(f).some(function(k) {
             return /_Address_/.test(k);
         })) {
             return;
         }
         out.push({ row_id: String(r.id), drive_item_id: d, file_name: p["WWO2NY-WRVEGO"] || null });
     });
-    out.sort(function (a, b) {
+    out.sort(function(a, b) {
         return Number(a.row_id) - Number(b.row_id);
     });
     return out;
@@ -3024,8 +3606,7 @@ function readApprovalPolicy(raw) {
     if (typeof raw === "string") {
         try {
             p = JSON.parse(raw);
-        }
-        catch (e) {
+        } catch (e) {
             p = null;
         }
     }
@@ -3034,7 +3615,7 @@ function readApprovalPolicy(raw) {
         return out;
     }
     function add(list, role) {
-        (Array.isArray(list) ? list : []).forEach(function (id) {
+        (Array.isArray(list) ? list : []).forEach(function(id) {
             var k = String(id === null || id === void 0 ? "" : id).trim();
             if (k && (!out.roles[k] || ROLE_RANK[role] > ROLE_RANK[out.roles[k]])) {
                 out.roles[k] = role;
@@ -3049,7 +3630,7 @@ function readApprovalPolicy(raw) {
     if (p.two_approvers_above !== void 0 && p.two_approvers_above !== null && isFinite(m) && m >= 1) {
         out.twoAbove = m;
     }
-    out.configured = Object.keys(out.roles).some(function (k) {
+    out.configured = Object.keys(out.roles).some(function(k) {
         return out.roles[k] === "admin";
     });
     return out;
@@ -3068,23 +3649,23 @@ var ON_FILE_HOLDS = [
 function gateFindings(validation, fields) {
     var v = validation && typeof validation === "object" ? validation : {};
     function codes(list) {
-        return (Array.isArray(list) ? list : []).map(function (e) {
+        return (Array.isArray(list) ? list : []).map(function(e) {
             return e && e.code ? String(e.code) : "";
         }).filter(Boolean);
     }
     var read = codes(v.errors);
-    var out = v.after_review && Array.isArray(v.after_review.errors) ? codes(v.after_review.errors).concat(read.filter(function (c) {
+    var out = v.after_review && Array.isArray(v.after_review.errors) ? codes(v.after_review.errors).concat(read.filter(function(c) {
         return ON_FILE_HOLDS.indexOf(c) !== -1;
     })) : read;
     var f = fields && typeof fields === "object" ? fields : {};
-    var bankByHand = Object.keys(f).some(function (k) {
+    var bankByHand = Object.keys(f).some(function(k) {
         return /^Inv_Bank_/.test(k) && f[k] && f[k].by === "human";
     });
     if (bankByHand && out.indexOf("NEW_BANK_DETAILS") === -1) {
         out.push("BANK_DETAILS_CHANGED");
     }
     var seen = {};
-    return out.filter(function (c) {
+    return out.filter(function(c) {
         if (seen[c]) {
             return false;
         }
@@ -3106,13 +3687,13 @@ function touchedPayment(entry) {
     if (entry.lines_corrected === true) {
         return true;
     }
-    return (Array.isArray(entry.corrected) ? entry.corrected : []).some(function (k) {
+    return (Array.isArray(entry.corrected) ? entry.corrected : []).some(function(k) {
         return PAYMENT_FIELDS.indexOf(String(k)) !== -1;
     });
 }
 function standingApprovals(history) {
     var list = [];
-    (Array.isArray(history) ? history : []).forEach(function (e) {
+    (Array.isArray(history) ? history : []).forEach(function(e) {
         if (!e || typeof e !== "object") {
             return;
         }
@@ -3154,7 +3735,7 @@ function bankVerifiedBy(history, bankRef, notBy) {
         return null;
     }
     var found = null;
-    (Array.isArray(history) ? history : []).forEach(function (e) {
+    (Array.isArray(history) ? history : []).forEach(function(e) {
         if (e && e.decision === "verify_bank" && String(e.bank_ref || "") === String(bankRef) && notBy.indexOf(String(e.by || "")) === -1) {
             found = e;
         }
@@ -3181,7 +3762,7 @@ function decisionGate(a) {
         return { ok: true, state: null, role };
     }
     if (action === "verify_bank") {
-        var hasHold = findings.some(function (c) {
+        var hasHold = findings.some(function(c) {
             return BANK_HOLDS.indexOf(c) !== -1;
         });
         var ref = a.summary && a.summary.bank_ref ? String(a.summary.bank_ref) : "";
@@ -3189,7 +3770,7 @@ function decisionGate(a) {
         if (!hasHold || !ref) {
             return no("NO_BANK_HOLD", "There are no new or changed bank details on this invoice to verify.");
         }
-        if (standingApprovals(history).some(function (x) {
+        if (standingApprovals(history).some(function(x) {
             return x.by === user;
         })) {
             return no("VERIFIER_APPROVED", "You approved this invoice, so someone else must make the call-back.");
@@ -3224,27 +3805,27 @@ function decisionGate(a) {
     if (touchedPayment({ corrected, lines_corrected: a.lines_corrected === true })) {
         return no("OWN_CORRECTION", "You are changing who is paid or how much, so someone else must approve. Save your corrections instead.");
     }
-    if (history.some(function (e) {
+    if (history.some(function(e) {
         return e && e.by === user && touchedPayment(e);
     })) {
         return no("OWN_CORRECTION", "You changed who is paid or how much on this invoice, so someone else must approve it.");
     }
     var standing = standingApprovals(history);
-    if (standing.some(function (x) {
+    if (standing.some(function(x) {
         return x.by === user;
     })) {
         return no("ALREADY_APPROVED", "You have already approved this invoice; it needs a second, different approver.");
     }
-    var others = findings.filter(function (c) {
+    var others = findings.filter(function(c) {
         return AMOUNT_HOLDS.indexOf(c) === -1;
     });
     if (others.length && String(a.note || "").trim().length < OVERRIDE_REASON_MIN) {
         return no("REASON_NEEDED", "Say why you are approving past " + others.join(", ") + " (a note of at least " + OVERRIDE_REASON_MIN + " characters).");
     }
-    if (findings.some(function (c) {
+    if (findings.some(function(c) {
         return BANK_HOLDS.indexOf(c) !== -1;
     })) {
-        var approvers = standing.map(function (x) {
+        var approvers = standing.map(function(x) {
             return x.by;
         }).concat([user]);
         if (!bankVerifiedBy(history, a.summary && a.summary.bank_ref, approvers)) {
@@ -3253,7 +3834,7 @@ function decisionGate(a) {
     }
     var need = approvalsNeeded(a.summary, a.limits, policy);
     var after = standing.concat([{ by: user, role }]);
-    var adminIn = after.some(function (x) {
+    var adminIn = after.some(function(x) {
         return x.role === "admin";
     });
     if (after.length >= need.count) {
@@ -3349,7 +3930,16 @@ function sha256Hex(text) {
         bytes.push(0);
     }
     var hi = Math.floor(bitLen / 4294967296), lo = bitLen >>> 0;
-    bytes.push(hi >>> 24 & 255, hi >>> 16 & 255, hi >>> 8 & 255, hi & 255, lo >>> 24 & 255, lo >>> 16 & 255, lo >>> 8 & 255, lo & 255);
+    bytes.push(
+        hi >>> 24 & 255,
+        hi >>> 16 & 255,
+        hi >>> 8 & 255,
+        hi & 255,
+        lo >>> 24 & 255,
+        lo >>> 16 & 255,
+        lo >>> 8 & 255,
+        lo & 255
+    );
     var H = [1779033703, 3144134277, 1013904242, 2773480762, 1359893119, 2600822924, 528734635, 1541459225];
     var W = new Array(64);
     function rotr(x, n) {
@@ -3387,7 +3977,7 @@ function sha256Hex(text) {
         H[6] = H[6] + g | 0;
         H[7] = H[7] + h | 0;
     }
-    return H.map(function (x) {
+    return H.map(function(x) {
         return ("00000000" + (x >>> 0).toString(16)).slice(-8);
     }).join("");
 }
@@ -3407,8 +3997,7 @@ function cleanPolicy(p) {
     if (typeof p === "string") {
         try {
             p = JSON.parse(p);
-        }
-        catch (e) {
+        } catch (e) {
             return { error: "The policy is not valid JSON." };
         }
     }
@@ -3425,7 +4014,7 @@ function cleanPolicy(p) {
             return [];
         }
         var out = [];
-        list.forEach(function (x) {
+        list.forEach(function(x) {
             var id = String(x === null || x === void 0 ? "" : x).trim();
             if (!POLICY_ID_RE.test(id)) {
                 bad = bad || "Not a user id in " + what + ': "' + id.slice(0, 40) + '".';
@@ -3438,10 +4027,10 @@ function cleanPolicy(p) {
         return out;
     }
     var admins = ids(p.admins, "admins");
-    var approvers = ids(p.approvers, "approvers").filter(function (id) {
+    var approvers = ids(p.approvers, "approvers").filter(function(id) {
         return admins.indexOf(id) === -1;
     });
-    var reviewers = p.reviewers === "*" ? "*" : ids(p.reviewers, "reviewers").filter(function (id) {
+    var reviewers = p.reviewers === "*" ? "*" : ids(p.reviewers, "reviewers").filter(function(id) {
         return admins.indexOf(id) === -1 && approvers.indexOf(id) === -1;
     });
     var two = p.two_approvers_above === void 0 || p.two_approvers_above === null || p.two_approvers_above === "" ? 10 : Number(p.two_approvers_above);
@@ -3451,7 +4040,7 @@ function cleanPolicy(p) {
     var names = {};
     var listed = admins.concat(approvers, reviewers === "*" ? [] : reviewers);
     if (p.names && typeof p.names === "object" && !Array.isArray(p.names)) {
-        Object.keys(p.names).sort().forEach(function (id) {
+        Object.keys(p.names).sort().forEach(function(id) {
             var n = String(p.names[id] === null || p.names[id] === void 0 ? "" : p.names[id]).replace(/\s+/g, " ").trim().slice(0, 80);
             if (n && listed.indexOf(id) !== -1) {
                 names[id] = n;
@@ -3485,17 +4074,17 @@ function policyChanges(before, after) {
         return n ? n + " (" + id + ")" : id;
     }
     var ids = [];
-    [before, after].forEach(function (p) {
+    [before, after].forEach(function(p) {
         if (!p) {
             return;
         }
-        (p.admins || []).concat(p.approvers || [], Array.isArray(p.reviewers) ? p.reviewers : []).forEach(function (id) {
+        (p.admins || []).concat(p.approvers || [], Array.isArray(p.reviewers) ? p.reviewers : []).forEach(function(id) {
             if (ids.indexOf(id) === -1) {
                 ids.push(id);
             }
         });
     });
-    ids.forEach(function (id) {
+    ids.forEach(function(id) {
         var was = roleIn(before, id), now = roleIn(after, id);
         if (was === now) {
             return;
@@ -3515,7 +4104,7 @@ function policyChanges(before, after) {
 function readPolicyVersions(rows, head, settings) {
     var glass = cleanPolicy(settings || {});
     var glassAdmins = glass.policy ? glass.policy.admins : [];
-    var list = (Array.isArray(rows) ? rows : []).map(function (r) {
+    var list = (Array.isArray(rows) ? rows : []).map(function(r) {
         return {
             version: Number(r && r.version),
             policy_json: String(r && r.policy_json || ""),
@@ -3525,18 +4114,18 @@ function readPolicyVersions(rows, head, settings) {
             fp: String(r && r.fp || ""),
             note: String(r && r.note || "")
         };
-    }).filter(function (r) {
+    }).filter(function(r) {
         return r.version >= 1 && r.version === Math.floor(r.version);
     });
-    list.sort(function (a, b) {
+    list.sort(function(a, b) {
         return b.version - a.version;
     });
     var parsed = {};
-    list.forEach(function (r) {
+    list.forEach(function(r) {
         var c = cleanPolicy(r.policy_json);
         parsed[r.version + ":" + r.fp] = c.policy || null;
     });
-    var history = list.slice(0, 20).map(function (r, i) {
+    var history = list.slice(0, 20).map(function(r, i) {
         var prev = list[i + 1];
         return {
             version: r.version,
@@ -3587,11 +4176,11 @@ function readPolicyVersions(rows, head, settings) {
         return broken("The newest version in the table (" + top.version + ") is not the last one saved (" + (headV || "none") + "): the table was changed outside the app.");
     }
     var byVersion = {};
-    list.forEach(function (r) {
+    list.forEach(function(r) {
         (byVersion[r.version] = byVersion[r.version] || []).push(r);
     });
     var cur = top;
-    for (;;) {
+    for (; ; ) {
         if (policyFingerprint(cur.prev_fp, cur) !== cur.fp) {
             return broken("Version " + cur.version + " was changed outside the app.");
         }
@@ -3651,8 +4240,7 @@ function planPolicySave(a) {
         if (Number(a.expect_version) !== Number(state.version)) {
             return no("STALE", "The policy was changed (it is now version " + state.version + ") since you opened it. Reload and try again.");
         }
-    }
-    else if (!glass) {
+    } else if (!glass) {
         return no("BROKEN", "The approval policy failed its check (" + state.problem + ") Only an admin named in the project settings can save it again.");
     }
     var c = cleanPolicy(a.proposed);
@@ -3703,6 +4291,449 @@ function policyView(state, user, limits) {
         limits: limits || {},
         you: { id: u, role, settings_admin: glass, can_edit: glass || state.ok && role === "admin" }
     };
+}
+var FIELD_SETTINGS_MAX_CHARS = 3500;
+var CUSTOM_FIELD_TYPES = ["text", "number", "date"];
+var CUSTOM_FIELDS_MAX = 12;
+var FIELD_LABEL_MAX = 40;
+var FIELD_GUIDE_MAX = 200;
+var CUSTOM_KEY_RE = /^[a-z][a-z0-9_]{1,39}$/;
+var CUSTOM_PREFIX = "Custom_";
+var FIELD_HIDEABLE = (function() {
+    var out = { po_number: 1, vendor_tax_id: 1 };
+    ADDRESS_PARTS.forEach(function(p) {
+        out["vendor_address_" + p] = 1;
+        out["ship_to_address_" + p] = 1;
+    });
+    return out;
+})();
+function settingText(s, max) {
+    return String(s === void 0 || s === null ? "" : s).replace(/-{2,}\s*(BEGIN|END)\b[^\n]*/gi, "").replace(/\u007b\$/g, "{ $").replace(/[\u0000-\u001f\u007f]+/g, " ").replace(/\s+/g, " ").trim().slice(0, max);
+}
+function customFieldKey(label) {
+    var k = String(label || "").toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 40);
+    if (k && !/^[a-z]/.test(k)) {
+        k = ("f_" + k).slice(0, 40);
+    }
+    return k;
+}
+function builtinFieldLabel(name) {
+    var stored = INVOICE_FIELDS[name] || name;
+    var t = String(stored).replace(/^Inv_/, "").replace(/_/g, " ");
+    return t;
+}
+function cleanFieldSettings(p) {
+    if (typeof p === "string") {
+        try {
+            p = JSON.parse(p);
+        } catch (e2) {
+            return { error: "The field settings are not valid JSON." };
+        }
+    }
+    if (!p || typeof p !== "object" || Array.isArray(p)) {
+        return { error: "The field settings must be an object." };
+    }
+    var fields = {}, custom = [], seen = {};
+    var inF = p.fields && typeof p.fields === "object" && !Array.isArray(p.fields) ? p.fields : {};
+    var keys = Object.keys(inF);
+    for (var i = 0; i < keys.length; i++) {
+        var name = keys[i], o = inF[name];
+        if (!INVOICE_FIELDS[name]) {
+            return { error: '"' + settingText(name, 40) + '" is not a built-in field.' };
+        }
+        if (!o || typeof o !== "object" || Array.isArray(o)) {
+            continue;
+        }
+        var e = {};
+        var label = settingText(o.label, FIELD_LABEL_MAX);
+        if (label && label !== builtinFieldLabel(name)) {
+            e.label = label;
+        }
+        var guide = settingText(o.guide, FIELD_GUIDE_MAX);
+        if (guide) {
+            e.guide = guide;
+        }
+        if (o.hidden === true) {
+            if (!FIELD_HIDEABLE[name]) {
+                return { error: builtinFieldLabel(name) + " cannot be hidden: the checks read it." };
+            }
+            e.hidden = true;
+        }
+        if (Object.keys(e).length) {
+            fields[name] = e;
+        }
+    }
+    var inC = Array.isArray(p.custom) ? p.custom : [];
+    if (inC.length > CUSTOM_FIELDS_MAX) {
+        return { error: "At most " + CUSTOM_FIELDS_MAX + " custom fields." };
+    }
+    for (var j = 0; j < inC.length; j++) {
+        var c = inC[j] || {};
+        var cl = settingText(c.label, FIELD_LABEL_MAX);
+        if (!cl) {
+            return { error: "Custom field " + (j + 1) + " needs a name." };
+        }
+        var key = String(c.key || "").trim() || customFieldKey(cl);
+        if (!CUSTOM_KEY_RE.test(key)) {
+            return { error: '"' + cl + '" needs a name that starts with a letter.' };
+        }
+        if (INVOICE_FIELDS[key] || key === "line_items" || key === "custom_fields") {
+            return { error: '"' + cl + '" has the same name as a built-in field.' };
+        }
+        if (seen[key]) {
+            return { error: 'Two custom fields are both called "' + cl + '".' };
+        }
+        seen[key] = 1;
+        var type = CUSTOM_FIELD_TYPES.indexOf(c.type) !== -1 ? c.type : "text";
+        custom.push({ key, label: cl, type, required: c.required === true, guide: settingText(c.guide, FIELD_GUIDE_MAX) });
+    }
+    return { settings: { fields, custom } };
+}
+function fieldSettingsChanges(before, after) {
+    var out = [];
+    var b = before || { fields: {}, custom: [] }, a = after || { fields: {}, custom: [] };
+    var names = Object.keys(b.fields || {}).concat(Object.keys(a.fields || {})).filter(function(n, i, all) {
+        return all.indexOf(n) === i;
+    });
+    names.forEach(function(n) {
+        var x = (b.fields || {})[n] || {}, y = (a.fields || {})[n] || {}, nm = builtinFieldLabel(n);
+        if ((x.label || "") !== (y.label || "")) {
+            out.push(y.label ? nm + ' shown as "' + y.label + '"' : nm + " label reset");
+        }
+        if (!!x.hidden !== !!y.hidden) {
+            out.push(nm + (y.hidden ? " hidden" : " shown again"));
+        }
+        if ((x.guide || "") !== (y.guide || "")) {
+            out.push(nm + (y.guide ? " guidance changed" : " guidance removed"));
+        }
+    });
+    var bk = {}, ak = {};
+    (b.custom || []).forEach(function(c) {
+        bk[c.key] = c;
+    });
+    (a.custom || []).forEach(function(c) {
+        ak[c.key] = c;
+    });
+    (a.custom || []).forEach(function(c) {
+        var was = bk[c.key];
+        if (!was) {
+            out.push("added " + c.label + " (" + c.type + (c.required ? ", required" : "") + ")");
+            return;
+        }
+        if (was.label !== c.label) {
+            out.push(was.label + " renamed " + c.label);
+        }
+        if (was.type !== c.type) {
+            out.push(c.label + " is now a " + c.type);
+        }
+        if (was.required !== c.required) {
+            out.push(c.label + (c.required ? " now required" : " no longer required"));
+        }
+        if ((was.guide || "") !== (c.guide || "")) {
+            out.push(c.label + " guidance changed");
+        }
+    });
+    (b.custom || []).forEach(function(c) {
+        if (!ak[c.key]) {
+            out.push("removed " + c.label);
+        }
+    });
+    return out;
+}
+function readFieldSettings(rows, head) {
+    var list = (Array.isArray(rows) ? rows : []).map(function(r) {
+        return {
+            version: Number(r && r.version),
+            policy_json: String(r && (r.settings_json !== void 0 ? r.settings_json : r.policy_json) || ""),
+            saved_by: String(r && r.saved_by || ""),
+            saved_at: String(r && r.saved_at || ""),
+            prev_fp: String(r && r.prev_fp || ""),
+            fp: String(r && r.fp || ""),
+            note: String(r && r.note || "")
+        };
+    }).filter(function(r) {
+        return r.version >= 1 && r.version === Math.floor(r.version);
+    });
+    list.sort(function(a, b) {
+        return b.version - a.version;
+    });
+    var parsed = {};
+    list.forEach(function(r) {
+        var c = cleanFieldSettings(r.policy_json);
+        parsed[r.version + ":" + r.fp] = c.settings || null;
+    });
+    var history = list.slice(0, 20).map(function(r, i) {
+        var prev = list[i + 1];
+        return {
+            version: r.version,
+            saved_by: r.saved_by,
+            saved_at: r.saved_at,
+            note: r.note,
+            reset: r.prev_fp === "reset",
+            changes: fieldSettingsChanges(prev ? parsed[prev.version + ":" + prev.fp] : null, parsed[r.version + ":" + r.fp])
+        };
+    });
+    var headV = head && Number(head.version) >= 1 ? Number(head.version) : 0;
+    function broken(problem) {
+        return {
+            ok: false,
+            source: "table",
+            version: list.length ? list[0].version : headV,
+            settings: null,
+            fp: list.length ? list[0].fp : "",
+            saved_by: "",
+            saved_at: "",
+            problem,
+            history
+        };
+    }
+    if (!list.length) {
+        if (headV) {
+            return broken("Version " + headV + " of the field settings was saved, but the table holds no versions: rows were deleted outside the app.");
+        }
+        return { ok: true, source: "none", version: 0, settings: { fields: {}, custom: [] }, fp: "", saved_by: "", saved_at: "", problem: "", history: [] };
+    }
+    var top = list[0];
+    if (list.length > 1 && list[1].version === top.version) {
+        return broken("Two versions numbered " + top.version + " were saved at the same moment.");
+    }
+    if (!headV || headV !== top.version || String(head.fp || "") !== top.fp) {
+        return broken("The newest version in the table (" + top.version + ") is not the last one saved (" + (headV || "none") + "): the table was changed outside the app.");
+    }
+    var byVersion = {};
+    list.forEach(function(r) {
+        (byVersion[r.version] = byVersion[r.version] || []).push(r);
+    });
+    var cur = top;
+    for (; ; ) {
+        if (policyFingerprint(cur.prev_fp, cur) !== cur.fp) {
+            return broken("Version " + cur.version + " was changed outside the app.");
+        }
+        if (cur.prev_fp === "reset") {
+            break;
+        }
+        if (cur.version === 1) {
+            if (cur.prev_fp !== "") {
+                return broken("Version 1 names a version before it.");
+            }
+            break;
+        }
+        var before = byVersion[cur.version - 1] || [];
+        if (before.length !== 1) {
+            return broken("Version " + (cur.version - 1) + " is " + (before.length ? "duplicated" : "missing") + ".");
+        }
+        if (before[0].fp !== cur.prev_fp) {
+            return broken("Version " + (cur.version - 1) + " was changed outside the app.");
+        }
+        cur = before[0];
+    }
+    var settings = parsed[top.version + ":" + top.fp];
+    if (!settings) {
+        return broken("Version " + top.version + " is not usable field settings.");
+    }
+    return {
+        ok: true,
+        source: "table",
+        version: top.version,
+        settings,
+        fp: top.fp,
+        saved_by: top.saved_by,
+        saved_at: top.saved_at,
+        problem: "",
+        history
+    };
+}
+function fieldSettingsAdmin(policyState, user) {
+    var u = String(user || "").trim();
+    if (!u) {
+        return false;
+    }
+    if ((policyState && policyState.settings_admins || []).indexOf(u) !== -1) {
+        return true;
+    }
+    return !!(policyState && policyState.ok && policyState.policy && policyState.policy.admins.indexOf(u) !== -1);
+}
+function planFieldSettingsSave(a) {
+    var state = a.state || {};
+    var user = String(a.user || "").trim();
+    function no(code, message) {
+        return { ok: false, code, message };
+    }
+    if (!POLICY_ID_RE.test(user)) {
+        return no("NO_USER", "The app did not say who is saving.");
+    }
+    if (!fieldSettingsAdmin(a.policy, user)) {
+        return no("NOT_ADMIN", "Only an admin can change the fields.");
+    }
+    if (state.ok && Number(a.expect_version) !== Number(state.version)) {
+        return no("STALE", "The fields were changed (now version " + state.version + ") since you opened them. Reload and try again.");
+    }
+    var c = cleanFieldSettings(a.proposed);
+    if (c.error) {
+        return no("BAD_SETTINGS", c.error);
+    }
+    var s = c.settings;
+    var json = JSON.stringify(s);
+    if (json.length > FIELD_SETTINGS_MAX_CHARS) {
+        return no("TOO_LONG", "The field settings are too long to keep in one row. Shorten some guidance or remove a field.");
+    }
+    if (state.ok && state.settings && JSON.stringify(state.settings) === json) {
+        return no("UNCHANGED", "Nothing changed.");
+    }
+    var version = Number(state.version || 0) + 1;
+    var row = {
+        version,
+        settings_json: json,
+        saved_by: user,
+        saved_at: String(a.now || ""),
+        prev_fp: state.ok ? state.source === "table" ? state.fp : "" : "reset",
+        note: settingText(a.note, 200)
+    };
+    row.fp = policyFingerprint(row.prev_fp, { version: row.version, policy_json: row.settings_json, saved_by: row.saved_by, saved_at: row.saved_at, note: row.note });
+    return { ok: true, row, head: { version, fp: row.fp }, changes: fieldSettingsChanges(state.ok ? state.settings : null, s) };
+}
+function builtinFieldList() {
+    return Object.keys(INVOICE_FIELDS).map(function(n) {
+        return {
+            name: n,
+            stored: INVOICE_FIELDS[n],
+            label: builtinFieldLabel(n),
+            hideable: !!FIELD_HIDEABLE[n],
+            required: INVOICE_REQUIRED.indexOf(n) !== -1
+        };
+    });
+}
+function fieldSettingsView(state, policyState, user) {
+    return {
+        ok: state.ok,
+        source: state.source,
+        version: state.version,
+        problem: state.problem || "",
+        settings: state.settings,
+        saved_by: state.saved_by || "",
+        saved_at: state.saved_at || "",
+        history: state.history || [],
+        builtins: builtinFieldList(),
+        types: CUSTOM_FIELD_TYPES,
+        max_custom: CUSTOM_FIELDS_MAX,
+        you: { id: String(user || "").trim(), can_edit: fieldSettingsAdmin(policyState, user) }
+    };
+}
+function fieldsPromptBlock(state) {
+    var s = state && state.ok ? state.settings : null;
+    if (!s) {
+        return "";
+    }
+    var out = [];
+    var guides = Object.keys(s.fields || {}).filter(function(n) {
+        return s.fields[n].guide && !s.fields[n].hidden;
+    });
+    if ((s.custom || []).length) {
+        out.push('Also return "custom_fields": an object with exactly these keys, each copied exactly as printed, or null when the page does not print it:');
+        s.custom.forEach(function(c) {
+            out.push('- "' + c.key + '": ' + (c.type === "number" ? "number | null, a plain number" : "string | null" + (c.type === "date" ? ", the date exactly as printed" : "")) + " // " + c.label + (c.guide ? ". " + c.guide : ""));
+        });
+    }
+    if (guides.length) {
+        out.push("Where to find fields on these documents:");
+        guides.forEach(function(n) {
+            out.push("- " + n + ": " + s.fields[n].guide);
+        });
+    }
+    return out.length ? "FIELDS SET BY THE ACCOUNTS TEAM\n" + out.join("\n") + "\n\n" : "";
+}
+function applyFieldSettingsToRecord(state, ex, fields, v, tokens, raw, floor, noText) {
+    if (!state) {
+        return;
+    }
+    if (!state.ok) {
+        v.errors.push({
+            field: "fields",
+            code: "FIELD_SETTINGS_BROKEN",
+            message: "The field settings failed their check (" + (state.problem || "unknown problem") + ") An admin must save them again."
+        });
+        v.route = "needs_review";
+        return;
+    }
+    var s = state.settings || {};
+    var custom = s.custom || [];
+    if (!custom.length) {
+        return;
+    }
+    var got = ex.custom_fields && typeof ex.custom_fields === "object" && !Array.isArray(ex.custom_fields) ? ex.custom_fields : {};
+    var failed = false, noted = false;
+    custom.forEach(function(c) {
+        var name = CUSTOM_PREFIX + c.key, val = got[c.key];
+        if (c.type === "number") {
+            var n = parseMoney(val);
+            val = n === null ? null : n;
+        }
+        var blank = val === void 0 || val === null || String(val).trim() === "";
+        if (blank) {
+            if (c.required) {
+                v.errors.push({ field: name, code: "CUSTOM_FIELD_MISSING", message: c.label + " was not found" });
+                failed = true;
+            }
+            return;
+        }
+        if (typeof val === "string") {
+            val = val.replace(/\s+/g, " ").trim().slice(0, 300);
+        }
+        var conf = null;
+        if (!noText) {
+            if (c.type === "date") {
+                conf = dateConfidence(raw, val);
+            }
+            if (conf === null) {
+                conf = invoiceFieldConfidence(tokens, val, name, raw);
+                var whole = typeof val === "string" ? exactRunConfidence(tokens, val, raw) : null;
+                if (whole !== null && (conf === null || whole > conf)) {
+                    conf = whole;
+                }
+            }
+        }
+        fields[name] = { v: val, c: noText ? null : conf };
+        if (c.type === "date") {
+            var d = parseInvoiceDate(val, true);
+            if (d && d.iso) {
+                fields[name].iso = d.iso;
+            }
+        }
+        if (noText) {
+            return;
+        }
+        if (conf === null || conf < floor) {
+            if (c.required) {
+                v.errors.push({
+                    field: name,
+                    code: "CUSTOM_FIELD_UNSURE",
+                    value: String(val),
+                    message: conf === null ? c.label + ' "' + val + '" could not be found on the page' : c.label + " was read at " + Math.round(conf * 100) + "%"
+                });
+                failed = true;
+            } else {
+                v.low_confidence_fields.push({ field: name, confidence: conf === null ? 0 : conf, required: false });
+                noted = true;
+            }
+        }
+    });
+    v.checks.custom = failed ? "f" : noted ? "w" : "p";
+    if (failed) {
+        v.route = "needs_review";
+    }
+}
+function hideFields(state, ex) {
+    var s = state && state.ok ? state.settings : null;
+    if (!s) {
+        return [];
+    }
+    var hidden = Object.keys(s.fields || {}).filter(function(n) {
+        return s.fields[n].hidden && FIELD_HIDEABLE[n];
+    });
+    hidden.forEach(function(n) {
+        delete ex[n];
+    });
+    return hidden;
 }
 module.exports = {
     sha256Hex,
@@ -3850,5 +4881,46 @@ module.exports = {
     transcriptFromWords,
     evidenceFromWords,
     refreshFromReread,
-    rowsNeedingReread
+    rowsNeedingReread,
+    LEARN_MIN_TIMES,
+    LEARNED_FIELDS,
+    learnNorm,
+    looseVendorKey,
+    linePattern,
+    compactLine,
+    lineFromCompact,
+    listedRow,
+    readOf,
+    rowReadVendor,
+    fieldObservation,
+    lineEdits,
+    learnedFixes,
+    linesReconcile,
+    applyLearnedFixes,
+    learnedFixMessage,
+    WORKED_EXAMPLE_MAX_CHARS,
+    wordsOnly,
+    nameWords,
+    workedExampleFor,
+    workedExampleText,
+    linesFromExample,
+    evidenceRecord,
+    FIELD_SETTINGS_MAX_CHARS,
+    CUSTOM_FIELD_TYPES,
+    CUSTOM_FIELDS_MAX,
+    CUSTOM_PREFIX,
+    FIELD_HIDEABLE,
+    settingText,
+    customFieldKey,
+    builtinFieldLabel,
+    cleanFieldSettings,
+    fieldSettingsChanges,
+    readFieldSettings,
+    fieldSettingsAdmin,
+    planFieldSettingsSave,
+    builtinFieldList,
+    fieldSettingsView,
+    fieldsPromptBlock,
+    applyFieldSettingsToRecord,
+    hideFields
 };

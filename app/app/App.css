@@ -46,6 +46,8 @@ button:disabled { opacity: .55; cursor: not-allowed; }
 .banner { border-radius: 8px; padding: 10px 14px; margin: 0 0 14px; font-size: 14px; }
 .banner.error { background: var(--red-soft); color: var(--red); }
 .banner.info { background: var(--accent-soft); }
+.banner.warn { background: var(--amber-soft); color: var(--amber); }
+.banner ul.alerts { margin: 6px 0 0; padding-left: 18px; }
 .banner.ok { background: var(--green-soft); color: var(--green); }
 
 .tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 14px; }
@@ -298,3 +300,7 @@ table.lines tbody tr { cursor: pointer; }
 .policy .panel.wide { grid-column: 1 / -1; }
 .policy .history li { grid-template-columns: minmax(0, 1fr) 260px; }
 .policy input:not([type]), .policy select { padding: 4px 6px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); }
+
+/* Fields page */
+.fields-page table.custom-fields td, .fields-page table.builtins td { vertical-align: top; }
+.fields-page .wide-input { width: 100%; min-width: 260px; }

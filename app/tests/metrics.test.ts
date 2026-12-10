@@ -44,3 +44,15 @@ describe("pipeline metrics", () => {
     expect(inWindow([auto, reviewedInv], "30", Date.parse("2026-11-15T00:00:00Z")).map((i) => i.drive_item_id)).toEqual(["c"]);
   });
 });
+
+describe("learned fixes in the metrics", () => {
+  it("counts the fixes the pipeline applied, by week, and the ones people then changed", () => {
+    const applied = inv({ id: "l1", fields: { Inv_Bill_To: { v: "New", c: 1, learned: { was: "Old", times: 3 } },
+      line_items_learned: [{ rule: "drop", rows: 1, times: 3 }] } });
+    const undone = inv({ id: "l2", state: "approved", at: "2026-10-20T08:00:00Z", decisions: [{ decision: "approve", by: "u", at: "2026-10-20T09:00:00Z" }],
+      fields: { Inv_Bill_To: { v: "Old", c: 1, by: "human", was: "New", learned: { was: "Old", times: 3 } } } });
+    const m = metrics([applied, undone, inv({ id: "plain" })]);
+    expect(m).toMatchObject({ learned: 3, learnedInvoices: 2, learnedUndone: 1 });
+    expect(m.weeks.map((w) => [w.week, w.learned])).toEqual([["2026-10-12", 2], ["2026-10-19", 1]]);
+  });
+});
