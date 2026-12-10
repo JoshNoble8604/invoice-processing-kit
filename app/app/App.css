@@ -113,6 +113,10 @@ td.num, th.num { text-align: right; white-space: nowrap; }
   font-size: 12px; padding: 2px 6px; border-radius: 4px; pointer-events: none; }
 .page.drawable { cursor: crosshair; }
 .draw-box { position: absolute; border: 2px dashed #0b7a3e; background: rgba(11,122,62,.12); pointer-events: none; z-index: 3; }
+.page.drawable.over-word { cursor: pointer; }
+.hover-box { position: absolute; border: 1.5px solid #0b7a3e; background: rgba(11,122,62,.14); border-radius: 2px; pointer-events: none; z-index: 3; }
+.hover-label { position: absolute; left: 0; bottom: calc(100% + 3px); max-width: 320px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-size: 11px; line-height: 1.3; padding: 1px 6px; border-radius: 3px; background: #0b7a3e; color: #fff; }
 .draw-hint { margin: 0; padding: 6px 10px; border-radius: 8px; background: var(--panel); border: 1px dashed var(--line); color: var(--muted); }
 .draw-hint.on { border-color: var(--green); color: var(--green); background: var(--green-soft); }
 .field.active input, .field.active select { outline: 2px solid var(--accent); outline-offset: 1px; }
@@ -252,3 +256,45 @@ table.lines tbody tr { cursor: pointer; }
 
 .more-fields { margin-top: 6px; }
 .more-fields > summary { cursor: pointer; color: var(--muted, #667085); }
+
+/* What was checked */
+.checks-run { margin: 10px 0; border: 1px solid var(--line, rgba(127,127,127,.25)); border-radius: 8px; padding: 8px 12px; }
+.checks-run summary { cursor: pointer; font-weight: 600; }
+.checks-run ul { list-style: none; margin: 8px 0; padding: 0; display: grid; gap: 6px; }
+.checks-run .check { display: grid; grid-template-columns: 18px 1fr; gap: 6px; font-size: 13px; line-height: 1.4; }
+.checks-run .mark { font-weight: 700; text-align: center; }
+.checks-run .check.passed .mark { color: #0b7a3e; }
+.checks-run .check.noted .mark { color: #b8860b; }
+.checks-run .check.held .mark { color: #c23a20; }
+.checks-none { margin: 10px 0; }
+
+/* A correction reviewers keep making, offered beside the field */
+.field .suggest { display: block; margin-top: 3px; padding: 4px 8px; border-radius: 6px; font-size: 12px; line-height: 1.4;
+  background: rgba(29,78,216,.08); border: 1px solid rgba(29,78,216,.25); }
+
+/* Suggest an improvement */
+.copilot-foot-links { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: flex-start; }
+.feedback-form { width: 100%; display: grid; gap: 6px; margin-bottom: 8px; }
+.feedback-form textarea { width: 100%; box-sizing: border-box; margin-top: 4px; font: inherit; padding: 6px 8px; border-radius: 6px;
+  border: 1px solid var(--line); background: var(--panel); color: var(--ink); resize: vertical; }
+.feedback-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.feedback-row select { flex: 1 1 140px; }
+.feedback-form .error { color: #c23a20; margin: 0; }
+.feedback-list { list-style: none; padding: 0; margin: 0; display: grid; gap: 10px; }
+.feedback-list li { border-bottom: 1px solid var(--line); padding-bottom: 8px; }
+.feedback-list .meta { display: block; color: var(--muted); font-size: 12px; margin-top: 2px; }
+
+/* Payment controls on an open invoice: approvals so far, who may not approve, the bank call-back. */
+.controls { border: 1px solid var(--line, #e2e2e2); border-radius: 8px; padding: 10px 12px; margin: 8px 0 12px; display: grid; gap: 6px; }
+.controls p { margin: 0; }
+.controls .callback { display: grid; gap: 8px; margin-top: 4px; }
+.controls .check-line { display: flex; gap: 8px; align-items: flex-start; }
+
+/* Approval policy page */
+.policy table.people td, .policy table.people th, .policy table.limits td { padding: 4px 6px; text-align: left; }
+.policy .add-person, .policy .save-line { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 10px; }
+.policy .field-line { display: flex; gap: 8px; align-items: center; margin: 8px 0 12px; }
+.policy .check-line { display: flex; gap: 8px; align-items: flex-start; }
+.policy .panel.wide { grid-column: 1 / -1; }
+.policy .history li { grid-template-columns: minmax(0, 1fr) 260px; }
+.policy input:not([type]), .policy select { padding: 4px 6px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); }

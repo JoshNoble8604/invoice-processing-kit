@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { locate, locateAll, locateLineParts, lineParts, wordsFromRuns, type PageWords } from "../lib/locate";
+import { locate, locateAll, locateLineParts, lineParts, pickAt, wordsFromRuns, type PageWords } from "../lib/locate";
 
 describe("finding a field in the PDF's own text", () => {
   // A 600x800 page: "Invoice Number INV-0367" at y=700 (100 from the top), "Total 5,400.00" lower down.
@@ -95,5 +95,41 @@ describe("an address part in its own address", () => {
     expect(nearAnchor({ page: 1, left: 0.06, top: 0.165, width: 0.1, height: 0.01 }, billToStreet)).toBe(false);
     expect(locateNear(words, "San Francisco", billToStreet)).toMatchObject({ top: 0.515 });
     expect(locateNear(words, "Oakland", billToStreet)).toBeNull();
+  });
+});
+
+describe("picking a value by clicking it", () => {
+  // A 600x800 page. Font 10px tall (words 12px high); a space is about 3px, a column gap 60px.
+  const runs = [
+    { str: "Acme Supplies Ltd", x: 60, baseline: 100, width: 170, fontHeight: 10 },
+    { str: "Consulting", x: 60, baseline: 300, width: 100, fontHeight: 10 },
+    { str: "2", x: 300, baseline: 300, width: 10, fontHeight: 10 },
+    { str: "1,116.00", x: 400, baseline: 300, width: 80, fontHeight: 10 },
+    { str: "12 High Street", x: 60, baseline: 500, width: 140, fontHeight: 10 },
+    { str: "London", x: 60, baseline: 514, width: 60, fontHeight: 10 },
+  ];
+  const page = { n: 1, w: wordsFromRuns(runs, 600, 800) };
+  const pt = (px: number, py: number) => [px / 600, py / 800, 800 / 600] as const;
+
+  it("takes the whole phrase on the line, not just the word under the pointer", () => {
+    const p = pickAt(page, ...pt(130, 96))!;
+    expect(p.wordText).toBe("Supplies");
+    expect(p.text).toBe("Acme Supplies Ltd");
+    expect(p.phrase.left).toBeCloseTo(60 / 600, 3);
+  });
+
+  it("stops at a column gap, so one cell of a table is picked and not the row", () => {
+    expect(pickAt(page, ...pt(440, 296))!.text).toBe("1,116.00");
+    expect(pickAt(page, ...pt(80, 296))!.text).toBe("Consulting");
+  });
+
+  it("never joins the next line, so a value on two lines needs a box", () => {
+    expect(pickAt(page, ...pt(90, 510))!.text).toBe("London");
+    expect(pickAt(page, ...pt(90, 496))!.text).toBe("12 High Street");
+  });
+
+  it("picks nothing between words", () => {
+    expect(pickAt(page, ...pt(350, 296))).toBeNull();
+    expect(pickAt(undefined, 0.1, 0.1)).toBeNull();
   });
 });

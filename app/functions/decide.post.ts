@@ -9,7 +9,9 @@ import { callFinApi } from "../lib/finapi";
 
 export const input = z.object({
   drive_item_id: z.string().min(1),
-  decision: z.enum(["approve", "reject"]),
+  // save records corrections only; verify_bank records a call-back to the vendor (no corrections).
+  // Who may do which is decided by FIN-API from the project's approval policy, never here.
+  decision: z.enum(["approve", "reject", "save", "verify_bank"]),
   corrections: z.record(z.string(), z.string()).default({}),
   // Boxes the reviewer drew: field -> where it is printed, in fractions of the page.
   boxes: z.record(z.string(), z.object({
@@ -25,6 +27,9 @@ export const input = z.object({
   note: z.string().max(2000).default(""),
   // The invoice as the reviewer opened it; FIN-API refuses the decision if it has changed since.
   expect: z.object({ review_state: z.string(), decisions: z.number().int().min(0) }).optional(),
+  verification: z.object({
+    method: z.literal("call-back"), phone: z.string().min(6).max(40), contact: z.string().min(1).max(120), confirmed: z.literal(true),
+  }).optional(),
 });
 
 export const output = z.object({
@@ -48,6 +53,7 @@ export default defineFunction<typeof input>(async (ctx) => {
       ...(ctx.input.lines ? { lines: ctx.input.lines } : {}),
       note: ctx.input.note,
       ...(ctx.input.expect ? { expect: ctx.input.expect } : {}),
+      ...(ctx.input.verification ? { verification: ctx.input.verification } : {}),
       decided_by: who,
     });
     return { ok: r?.ok !== false, review_state: r?.review_state ?? "", moved_to: r?.moved_to ?? null, message: r?.message ?? "" };

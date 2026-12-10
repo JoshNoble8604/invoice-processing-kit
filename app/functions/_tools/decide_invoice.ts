@@ -10,7 +10,9 @@ export default defineTool({
   description:
     "Approve or reject a pending invoice by drive_item_id, with a note giving the reason. " +
     "Every call is held for a person to approve before it runs; if it returns ok, they approved it. " +
-    "Do not ask the user for that approval yourself. Call get_invoice first.",
+    "Do not ask the user for that approval yourself. Call get_invoice first. " +
+    "FIN-API enforces the approval policy (roles, limits, two approvers, no approving one's own corrections, bank call-back); " +
+    "if it refuses, tell the user its message as given.",
   input: z.object({
     drive_item_id: z.string().min(1),
     decision: z.enum(["approve", "reject"]),
@@ -21,7 +23,7 @@ export default defineTool({
     const { drive_item_id, decision, note } = ctx.input;
     const [inv] = findInvoice(await loadInvoices(ctx as any), drive_item_id);
     if (!inv || inv.drive_item_id !== drive_item_id) return { ok: false, message: "No invoice with that drive_item_id." };
-    if (inv.review_state !== "pending") return { ok: false, message: `Invoice is ${inv.review_state}, not pending.` };
+    if (inv.review_state !== "pending" && inv.review_state !== "awaiting_approval") return { ok: false, message: `Invoice is ${inv.review_state}, not open.` };
     // Attributed to the signed-in Tray user who approved the agent's call.
     const who = (ctx as any).userId ?? (ctx as any).identity?.user?.id ?? "unidentified session";
     const r = await callFinApi<any>(ctx as any, {

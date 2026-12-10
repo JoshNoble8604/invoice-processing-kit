@@ -1,4 +1,6 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { getJson } from "./api";
+import type { Feedback } from "@project/lib/feedback";
 import { inWindow, metrics, type Window } from "@project/lib/metrics";
 import { label, type Invoice } from "@project/lib/review";
 import { scoreChecks, type Check } from "@project/lib/checks";
@@ -177,6 +179,40 @@ export default function Metrics({ invoices, checks = new Map(), onBack }: { invo
           </table>
         </div>
       </section>
+
+      <FeedbackPanel />
     </main>
+  );
+}
+
+const AREA_NAMES: Record<string, string> = { queue: "The queue", invoice: "An invoice screen", checks: "Checks and holds",
+  metrics: "Metrics", assistant: "Ask Tray", other: "Something else" };
+
+/** What reviewers have asked the app to do, from the form and from Ask Tray, newest first. */
+function FeedbackPanel() {
+  const [state, setState] = useState<{ items?: Feedback[]; error?: string }>({});
+  useEffect(() => {
+    getJson<{ ok: boolean; message: string; feedback: Feedback[] }>("/feedback?months=6")
+      .then((r) => setState(r.ok ? { items: r.feedback } : { error: r.message || "Feedback could not be loaded." }))
+      .catch((e) => setState({ error: (e as Error).message }));
+  }, []);
+  return (
+    <section className="panel">
+      <h2>What reviewers asked for</h2>
+      <p className="muted small">Suggestions sent from Ask Tray over the last six months, in their words.</p>
+      {state.error ? <p className="muted">{state.error}</p>
+        : !state.items ? <p className="muted">Loading…</p>
+        : !state.items.length ? <p className="muted">No suggestions yet.</p>
+        : (
+          <ul className="feedback-list">
+            {state.items.map((f) => (
+              <li key={f.id}>{f.text}
+                <span className="meta">{AREA_NAMES[f.area] ?? f.area} · {new Date(f.at).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" })}
+                  · {f.via === "assistant" ? "taken down by Ask Tray" : "typed in"}{f.drive_item_id ? " · about an invoice" : ""}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+    </section>
   );
 }

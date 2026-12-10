@@ -17,6 +17,7 @@ const SUGGESTIONS = [
   "What needs attention first?",
   "Which invoices look like duplicates?",
   "What is waiting for approval, largest first?",
+  "Does the largest invoice waiting look normal for its vendor?",
 ];
 
 export default function Assistant({ invoices, onChanged }: {
@@ -155,7 +156,10 @@ export default function Assistant({ invoices, onChanged }: {
             </div>
 
             <div className="copilot-foot">
-              {turns.length > 0 && <button className="copilot-new" disabled={busy} onClick={restart}>Start new conversation</button>}
+              <div className="copilot-foot-links">
+                {turns.length > 0 && <button className="copilot-new" disabled={busy} onClick={restart}>Start new conversation</button>}
+                <FeedbackForm />
+              </div>
               <form className="copilot-form" onSubmit={(e) => { e.preventDefault(); ask(q); }}>
                 <input ref={inputRef} value={q} onChange={(e) => setQ(e.target.value)} disabled={busy || pending.length > 0}
                   placeholder={pending.length ? "Answer the request above first" : "Ask about an invoice…"} aria-label="Message" />
@@ -201,4 +205,44 @@ function Rich({ text }: { text: string }) {
 
 function Bold({ text }: { text: string }) {
   return <>{text.split(/\*\*(.+?)\*\*/g).map((part, i) => (i % 2 ? <strong key={i}>{part}</strong> : part))}</>;
+}
+
+/**
+ * "Suggest an improvement": a reviewer says in their own words what the app should do. Sent
+ * straight to /feedback (lib/feedback.ts), not through the agent, so it is kept as typed.
+ */
+function FeedbackForm() {
+  const [open, setOpen] = useState(false);
+  const [text, setText] = useState("");
+  const [area, setArea] = useState("other");
+  const [state, setState] = useState<{ busy?: boolean; done?: boolean; error?: string }>({});
+  async function send() {
+    setState({ busy: true });
+    try {
+      const r = await postJson<{ ok: boolean; message: string }>("/feedback", { text, area });
+      if (!r.ok) throw new Error(r.message || "It could not be saved.");
+      setText(""); setState({ done: true });
+    } catch (e) { setState({ error: (e as Error).message }); }
+  }
+  if (!open) {
+    return <button className="copilot-new" onClick={() => { setOpen(true); setState({}); }}>
+      {state.done ? "Thanks, passed on. Suggest another?" : "Suggest an improvement"}</button>;
+  }
+  return (
+    <form className="feedback-form" onSubmit={(e) => { e.preventDefault(); void send().then(() => setOpen(false)); }}>
+      <label className="small">What would make this app more useful to you?
+        <textarea value={text} maxLength={2000} rows={3} onChange={(e) => setText(e.target.value)} autoFocus disabled={state.busy} />
+      </label>
+      <div className="feedback-row">
+        <select value={area} onChange={(e) => setArea(e.target.value)} disabled={state.busy} aria-label="About">
+          <option value="queue">The queue</option><option value="invoice">An invoice screen</option>
+          <option value="checks">Checks and holds</option><option value="metrics">Metrics</option>
+          <option value="assistant">Ask Tray</option><option value="other">Something else</option>
+        </select>
+        <button type="button" className="ghost" onClick={() => setOpen(false)} disabled={state.busy}>Cancel</button>
+        <button type="submit" className="primary" disabled={state.busy || !text.trim()}>Send</button>
+      </div>
+      {state.error && <p className="small error">{state.error}</p>}
+    </form>
+  );
 }

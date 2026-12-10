@@ -80,7 +80,7 @@ export function metrics(invoices: Invoice[]): Metrics {
     const isStraight = inv.review_state === "auto_approved";
     const isReviewed = reviewed(inv);
     if (isStraight) straight++; else held++;
-    if (inv.review_state === "pending") waiting++;
+    if (inv.review_state === "pending" || inv.review_state === "awaiting_approval") waiting++;
     if (!isStraight) for (const e of inv.validation?.errors ?? []) reasons.set(e.code ?? "OTHER", (reasons.get(e.code ?? "OTHER") ?? 0) + 1);
 
     const wk = weekOf(inv.processed_at) ?? "unknown";

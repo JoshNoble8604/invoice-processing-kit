@@ -45,6 +45,8 @@ export function onlyNeedsApproval(inv: Invoice): boolean {
 export function bucketOf(inv: Invoice): Bucket {
   const s = inv.review_state;
   if (s === "pending") return onlyNeedsApproval(inv) ? "needs_approval" : "needs_review";
+  // One approval of two is recorded; the second person works it from the same tab.
+  if (s === "awaiting_approval") return "needs_approval";
   if (s === "rejected") return "rejected";
   if (inv.summary?.payable === false) return "filed";
   return "approved"; // auto_approved and approved
@@ -65,8 +67,8 @@ const SEVERITY: Record<string, number> = {
 
 /**
  * Bill To as the name it is addressed to. Invoices read before the pipeline trimmed it (billToName
- * in the Pharma rules) carry the whole address block: "Sam Lee, Northwind Traders, 6th Floor 6
- * Example Square, London". The name is what comes before the bill-to street.
+ * in the Pharma rules) carry the whole address block: "Jane Doe, Northwind Traders, 6th Floor 6
+ * Devonshire Square, London". The name is what comes before the bill-to street.
  */
 export function billToName(billTo: unknown, street: unknown): string {
   const b = String(billTo ?? ""), st = String(street ?? "").trim();
@@ -323,12 +325,13 @@ export function matchesOnFile(inv: Invoice, all: Invoice[]): Invoice[] {
 
 /** What the reviewer should do about this invoice, in one sentence. */
 export function nextStep(inv: Invoice): string | null {
+  if (inv.review_state === "awaiting_approval") return "One approval is recorded. A second, different approver must approve it, one of the two an admin; or reject it.";
   if (inv.review_state !== "pending") return null;
   const codes = new Set((inv.validation?.errors ?? []).map((e) => e.code ?? ""));
   const s = inv.summary ?? {};
   const amount = `${money(s.total, s.currency)}${s.vendor_name ? ` with ${s.vendor_name}` : ""}`;
   if (codes.has("NOT_A_BILL")) return "Reject it, or correct the kind if it is a bill.";
-  if (codes.has("BANK_DETAILS_CHANGED")) return "Confirm the new bank details with the vendor by phone before approving; never from the invoice itself.";
+  if (codes.has("BANK_DETAILS_CHANGED") || codes.has("NEW_BANK_DETAILS")) return "Call the vendor back on a number you already hold (never one on the invoice) and record the call below; someone other than the approver must make it.";
   if (codes.has("DUPLICATE_INVOICE")) return "Compare it with the invoice on file below. If it is the same bill, reject it as a duplicate; approve only if it is a separate charge.";
   if (codes.has("POSSIBLE_DUPLICATE")) return "Same vendor and amount as an invoice on file, under a number that reads differently. Compare them below; reject it if it is the same bill.";
   if (codes.has("BILLED_TO_OTHER_COMPANY")) return "It is addressed to another company. Reject it unless it was meant for us, and if so add that name to own_company_names.";
