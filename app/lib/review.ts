@@ -132,12 +132,48 @@ export const DATE_FIELDS = new Set(["Inv_Invoice_Date", "Inv_Due_Date"]);
 /** The currencies a reviewer picks from; the code is what the pipeline checks limits and totals in. */
 export const CURRENCY_CODES = ["USD", "EUR", "GBP", "CAD", "AUD", "NZD", "CHF", "JPY", "SEK", "NOK", "DKK", "SGD", "HKD", "INR", "MXN", "BRL", "ZAR", "AED", "PLN", "CNY"];
 
-/** Field names arrive as Inv_Bank_IBAN; people read "Bank IBAN". */
+/** Field names arrive as Inv_Bank_IBAN; people read "Bank IBAN", or the name an admin gave it. */
 export function label(field: string): string {
   const line = /^line:(\d+)(?::(description|quantity|unit_price|amount))?$/.exec(String(field || ""));
   if (line) return `Line ${Number(line[1]) + 1}${line[2] ? ` ${line[2].replace("_", " ")}` : ""}`;
-  return String(field || "").replace(/^Inv_/, "").replace(/_/g, " ");
+  const named = FIELD_LABELS.get(String(field || ""));
+  if (named) return named;
+  return String(field || "").replace(/^(Inv|Custom)_/, "").replace(/_/g, " ");
 }
+
+/* ---- Field settings: names, hidden fields and custom fields an admin set (the Fields page) ---- */
+
+export type CustomFieldDef = { key: string; label: string; type: "text" | "number" | "date"; required: boolean; guide: string };
+export type FieldSettings = { fields: Record<string, { label?: string; hidden?: boolean; guide?: string }>; custom: CustomFieldDef[] };
+
+/** Stored field name -> the label an admin gave it, or a custom field's name. */
+const FIELD_LABELS = new Map<string, string>();
+/** The built-in groups as shipped, before any field is hidden or added. */
+const BASE_GROUPS: Array<{ title: string; keys: string[] }> = [];
+export const CUSTOM_GROUP = "Your fields";
+
+/**
+ * Apply the field settings to the labels and groups the detail view uses. Hidden fields leave
+ * their group; custom fields get a group of their own. FIELD_GROUPS is changed in place, so
+ * every importer sees it.
+ */
+export function applyFieldSettings(settings: FieldSettings | null | undefined): void {
+  if (!BASE_GROUPS.length) FIELD_GROUPS.forEach((g) => BASE_GROUPS.push({ title: g.title, keys: [...g.keys] }));
+  FIELD_LABELS.clear();
+  const s = settings ?? { fields: {}, custom: [] };
+  const hidden = new Set<string>();
+  Object.entries(s.fields ?? {}).forEach(([name, o]) => {
+    const stored = STORED[name];
+    if (!stored) return;
+    if (o.label) FIELD_LABELS.set(stored, o.label);
+    if (o.hidden) hidden.add(stored);
+  });
+  (s.custom ?? []).forEach((c) => FIELD_LABELS.set(`Custom_${c.key}`, c.label));
+  const groups = BASE_GROUPS.map((g) => ({ title: g.title, keys: g.keys.filter((k) => !hidden.has(k)) })).filter((g) => g.keys.length);
+  if (s.custom?.length) groups.splice(1, 0, { title: CUSTOM_GROUP, keys: s.custom.map((c) => `Custom_${c.key}`) });
+  FIELD_GROUPS.splice(0, FIELD_GROUPS.length, ...groups);
+}
+
 
 /** An amount in its own currency. Never converted. */
 export function money(n: unknown, currency?: string | null): string {

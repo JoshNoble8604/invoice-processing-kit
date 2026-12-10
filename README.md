@@ -29,7 +29,7 @@ Exceptions (held for a person, or unreadable)        ◄── review app (Helix
 
 | Path | What it is |
 |---|---|
-| `tray/invoice-processing.project.json` | The Tray project: 10 workflows, 6 data table definitions, the FIN-API operation. No credentials or data. |
+| `tray/invoice-processing.project.json` | The Tray project: 10 workflows, 7 data table definitions, the FIN-API operation. No credentials or data. |
 | `tray/install.mjs` | Installs it into your workspace (see why below). |
 | `tray/config.example.json` | The settings you fill in. |
 | `app/` | The Helix review app (React + Helix functions), with its tests. |
@@ -94,7 +94,7 @@ TRAY_API_TOKEN=<token> node tray/install.mjs \
 ```
 
 Why a script and not Tray's Import: an import brings the workflows and their settings but not
-the data tables, and the workflows address table columns by id. The script creates the six
+the data tables, and the workflows address table columns by id. The script creates the seven
 tables in your project, points every reference at them, then imports. It also adds the
 FIN-API operation. If that last part is refused, add it by hand: project → Operations → Create,
 name `financeapi`, `POST /finance-api`, workflow *Invoices - Review app connection (FIN-API)*.
@@ -181,6 +181,21 @@ FIN-HOOK on before creating the subscription: Graph checks the URL straight away
 - **Undo** a change before saving: per field, for the line items, or all at once.
 - **Approve or reject** sends only what you changed; the record keeps the values and boxes it
   replaced, and the next invoice from that vendor is read with your corrections in mind.
+- **It learns from reviewers.** Once reviewers have made the same correction on three invoices
+  from one vendor (a vendor name, bill-to, terms or address part read wrong, a line that should
+  be dropped, merged or have its columns swapped), the next invoice from that vendor is fixed
+  before anyone sees it, and the field shows what was changed and why. A line fix is applied
+  only when the invoice's own totals still add up, and amounts are never changed. The AI is
+  also shown an earlier invoice from the same vendor whose line items a person corrected. The
+  Metrics page counts learned fixes per week, and how many a person changed back.
+- **The Fields page** lets admins change the fields without code: add fields of your own
+  (text, a number or a date; required or not; with a note telling the AI where they are
+  printed), give a built-in field your team's name, tell the AI where your vendors print it, or
+  hide one the checks do not read. A required field of your own that is missing, not on the
+  page or not clearly read holds the invoice for review. Saves are fingerprinted versions in
+  `field_settings_versions`, like the approval policy; if that history is edited outside the
+  app, every new invoice is held until an admin saves again. Changes apply to invoices read
+  after the save.
 - **Payment controls** are enforced by FIN-API, not the app: a reviewer saves corrections,
   an approver approves up to `auto_approve_limit`, an admin above it, and large invoices need
   two different approvers. Whoever changed a payment field (vendor, amounts, bank, line items)
@@ -189,7 +204,7 @@ FIN-HOOK on before creating the subscription: Graph checks the URL straight away
 - **The Approval policy page** lets admins set roles and the two-approver threshold. Each save
   is a new, fingerprinted version in `approval_policy_versions`; if the history is edited or
   deleted, approvals stop and the app shows why.
-- **An audit log**: every decision, allowed or refused, and every policy save is a row in
+- **An audit log**: every decision, allowed or refused, and every policy or field settings save is a row in
   `invoice_events`.
 - **Check the read** records whether each field was read right, with any boxes you drew,
   without changing the invoice. Saved checks are what read accuracy is measured against.

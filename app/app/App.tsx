@@ -3,10 +3,11 @@ import { getJson, postJson, SignInError } from "./api";
 import Detail from "./Detail";
 import Metrics from "./Metrics";
 import Policy, { loadPolicy, type PolicyView } from "./Policy";
+import Fields, { loadFields, type FieldsView } from "./Fields";
 import Assistant from "./Assistant";
 import { latestChecks, type Check } from "@project/lib/checks";
 import {
-  bucketOf, confidenceLine, heldForConfidence, isWithdrawn, money, openByCurrency, stats, whyLine,
+  applyFieldSettings, bucketOf, confidenceLine, heldForConfidence, isWithdrawn, money, openByCurrency, stats, whyLine,
   type Bucket, type InFlight, type Invoice,
 } from "@project/lib/review";
 
@@ -50,10 +51,15 @@ export default function App() {
   const [tab, setTab] = useState<Tab>("needs_review");
   const [q, setQ] = useState("");
   const [openId, setOpenId] = useState<string | null>(null);
-  const [showMetrics, setShowMetrics] = useState(false);
-  const [showPolicy, setShowPolicy] = useState(false);
+  const [page, setPage] = useState<"queue" | "metrics" | "policy" | "fields">("queue");
+  const showMetrics = page === "metrics", showPolicy = page === "policy", showFields = page === "fields";
+  const toggle = (p: "metrics" | "policy" | "fields") => { setOpenId(null); setPage((x) => (x === p ? "queue" : p)); };
   const [policy, setPolicy] = useState<PolicyView | null>(null);
   useEffect(() => { void loadPolicy().then((r) => setPolicy(r.view)); }, []);
+  // The field settings rename, hide and add fields on every invoice, so they are read first.
+  const [fieldsView, setFieldsView] = useState<FieldsView | null>(null);
+  const onFields = (v: FieldsView | null) => { applyFieldSettings(v?.ok ? v.settings : null); setFieldsView(v); };
+  useEffect(() => { void loadFields().then((r) => onFields(r.view)); }, []);
   const [sweep, setSweep] = useState<string | null>(null);
   const [checks, setChecks] = useState<Map<string, Check>>(new Map());
   const [checkError, setCheckError] = useState<string | null>(null);
@@ -121,8 +127,9 @@ export default function App() {
         </div>
         <div className="top-actions">
           {data?.generated_at && <span className="muted">as of {when(data.generated_at)}</span>}
-          <button className={showMetrics ? "primary" : "ghost"} onClick={() => { setOpenId(null); setShowPolicy(false); setShowMetrics((x) => !x); }}>{showMetrics ? "Queue" : "Metrics"}</button>
-          <button className={showPolicy ? "primary" : "ghost"} onClick={() => { setOpenId(null); setShowMetrics(false); setShowPolicy((x) => !x); }}>{showPolicy ? "Queue" : "Approval policy"}</button>
+          <button className={showMetrics ? "primary" : "ghost"} onClick={() => toggle("metrics")}>{showMetrics ? "Queue" : "Metrics"}</button>
+          <button className={showFields ? "primary" : "ghost"} onClick={() => toggle("fields")}>{showFields ? "Queue" : "Fields"}</button>
+          <button className={showPolicy ? "primary" : "ghost"} onClick={() => toggle("policy")}>{showPolicy ? "Queue" : "Approval policy"}</button>
           <button className="ghost" onClick={() => void runSweep()}>Check inbox now</button>
           <button className="ghost" onClick={() => { void load(); void loadChecks(); }} disabled={loading}>{loading ? "Loading…" : "Refresh"}</button>
           <button className="ghost theme-toggle" onClick={toggleTheme}>{theme === "dark" ? "Light mode" : "Dark mode"}</button>
@@ -135,14 +142,22 @@ export default function App() {
       {policy && !policy.ok && !showPolicy && (
         <div className="banner error" role="alert">
           Approvals are stopped: the approval policy failed its check ({policy.problem}){" "}
-          <button className="link" onClick={() => { setOpenId(null); setShowMetrics(false); setShowPolicy(true); }}>Open the approval policy</button>
+          <button className="link" onClick={() => { setOpenId(null); setPage("policy"); }}>Open the approval policy</button>
+        </div>
+      )}
+      {fieldsView && !fieldsView.ok && !showFields && (
+        <div className="banner error" role="alert">
+          Every new invoice is held for review: the field settings failed their check ({fieldsView.problem}){" "}
+          <button className="link" onClick={() => { setOpenId(null); setPage("fields"); }}>Open the fields</button>
         </div>
       )}
 
       {showPolicy ? (
-        <Policy invoices={invoices} onBack={() => setShowPolicy(false)} onChanged={setPolicy} />
+        <Policy invoices={invoices} onBack={() => setPage("queue")} onChanged={setPolicy} />
+      ) : showFields ? (
+        <Fields onBack={() => setPage("queue")} onChanged={onFields} />
       ) : showMetrics ? (
-        <Metrics invoices={invoices} checks={checks} onBack={() => setShowMetrics(false)} />
+        <Metrics invoices={invoices} checks={checks} onBack={() => setPage("queue")} />
       ) : current ? (
         <Detail
           invoice={current}

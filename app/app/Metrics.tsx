@@ -98,7 +98,7 @@ export default function Metrics({ invoices, checks = new Map(), onBack }: { invo
         <div className="table-wrap">
           <table className="queue">
             <thead><tr><th>Week of</th><th className="num">Documents</th><th>Straight through</th><th>Mean read confidence</th>
-              <th className="num">Reviewed</th><th>Fields right as read</th></tr></thead>
+              <th className="num">Reviewed</th><th>Fields right as read</th><th className="num">Learned fixes</th></tr></thead>
             <tbody>
               {m.weeks.map((w) => (
                 <tr key={w.week}>
@@ -108,11 +108,17 @@ export default function Metrics({ invoices, checks = new Map(), onBack }: { invo
                   <td><Bar value={w.meanConfidence} /></td>
                   <td className="num">{w.reviewed}</td>
                   <td>{w.fields ? <Bar value={w.accuracy} tone="ok" /> : <span className="muted">none reviewed</span>}</td>
+                  <td className="num">{w.learned || ""}</td>
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
+        <p className="muted small">Learned fixes: when reviewers have made the same correction on three or more invoices from a vendor,
+          the pipeline makes it itself on the next one, before review (party names, addresses, terms and line-item rows; never bank
+          details or amounts). {m.learned
+            ? `${m.learned} applied on ${m.learnedInvoices} invoice${m.learnedInvoices === 1 ? "" : "s"}; people changed ${m.learnedUndone} of them afterwards.`
+            : "None applied yet."} If the learning works, fields right as read should rise for vendors once they have three reviewed invoices.</p>
       </section>
 
       <div className="metrics-grid">

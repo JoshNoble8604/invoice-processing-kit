@@ -8,7 +8,7 @@ import { suggestionsFor } from "@project/lib/suggest";
 import { controlsView, describeDecision } from "@project/lib/controls";
 import { lineParts, locate, locateNear, locatePercent, nearAnchor, type LinePart } from "@project/lib/locate";
 import {
-  CURRENCY_CODES, DATE_FIELDS, FIELD_GROUPS, REVIEW_FLOOR, bucketOf, matchesOnFile, nextStep, policyFields, billToName, confirmableFlags, fieldText, findings, flaggedFields, label, MONEY_FIELDS, linesFlagged, longDate, money, shortLabel,
+  CURRENCY_CODES, CUSTOM_GROUP, DATE_FIELDS, FIELD_GROUPS, REVIEW_FLOOR, bucketOf, matchesOnFile, nextStep, policyFields, billToName, confirmableFlags, fieldText, findings, flaggedFields, label, MONEY_FIELDS, linesFlagged, longDate, money, shortLabel,
   type FieldValue, type Invoice,
 } from "@project/lib/review";
 
@@ -34,7 +34,8 @@ function wordsIn(words: PageWords | null, box: FieldBox): string {
 /** The parts of a line item, in the order the table shows them. */
 const LINE_PARTS: LinePart[] = ["description", "quantity", "unit_price", "amount"];
 /** Sections shown in full even when the read found nothing in them. */
-const ALWAYS_SHOWN = new Set(["Bill", "Amounts"]);
+// The admins' own fields always show, so a required one the read missed can be filled in.
+const ALWAYS_SHOWN = new Set(["Bill", "Amounts", CUSTOM_GROUP]);
 const MONEY_FINDINGS = new Set(["DUPLICATE_INVOICE", "POSSIBLE_DUPLICATE", "ALREADY_PAID", "BANK_DETAILS_CHANGED"]);
 const BUCKET_NAMES: Record<string, string> = { needs_review: "Needs review", needs_approval: "Needs approval", approved: "Approved",
   filed: "Filed", rejected: "Rejected" };
