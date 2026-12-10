@@ -29,7 +29,7 @@ Exceptions (held for a person, or unreadable)        ◄── review app (Helix
 
 | Path | What it is |
 |---|---|
-| `tray/invoice-processing.project.json` | The Tray project: 9 workflows, 6 data table definitions, the FIN-API operation. No credentials or data. |
+| `tray/invoice-processing.project.json` | The Tray project: 10 workflows, 6 data table definitions, the FIN-API operation. No credentials or data. |
 | `tray/install.mjs` | Installs it into your workspace (see why below). |
 | `tray/config.example.json` | The settings you fill in. |
 | `app/` | The Helix review app (React + Helix functions), with its tests. |
@@ -196,6 +196,12 @@ FIN-HOOK on before creating the subscription: Graph checks the URL straight away
 
 ## The workflows
 
+Every step has a plain-English name and every workflow a description saying what it does, so
+the canvas can be read without the code. Scripts are used only where the work is rules or
+reshaping data: the invoice rules, the payment controls, the OCR clean-up and the security
+checks. Everything else (moving files, dates, the data tables, calling other workflows) is a
+standard Tray step.
+
 | Workflow | Trigger | Does |
 |---|---|---|
 | Invoices - Hourly inbox check (FIN-SCHED) | Schedule | Runs FIN-0 |
@@ -206,6 +212,7 @@ FIN-HOOK on before creating the subscription: Graph checks the URL straight away
 | Invoices - Handle an invoice that failed to process (FIN-PF) | Callable | Records the failure, moves the file to Exceptions |
 | Invoices - Read the fields and check the rules (WF-I) | Callable | The AI field read and every rule |
 | Invoices - Read a document with Merlin IDP (FIN-OCR) | Callable | OCR (tables) into words, boxes and confidences |
+| Invoices - List invoices on file (FIN-LIST) | Callable | Every invoice already on file, for the duplicate, paid and bank checks |
 | Invoices - Review app connection (FIN-API) | API operation | List, decide, correct, check and sweep, for the app |
 
 ## Things to know
