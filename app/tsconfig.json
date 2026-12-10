@@ -1,6 +1,10 @@
 {
   "compilerOptions": {
     "strict": true,
+    // The invoice rules (lib/validation.js) and the Tray step generator are deliberately plain
+    // .js: their text is pasted verbatim into Tray script steps, which run JS with no
+    // transpilation. allowJs lets the tests import them; checkJs stays off for the same reason.
+    "allowJs": true,
     "jsx": "react-jsx",
     "lib": ["ES2022", "DOM", "DOM.Iterable"],
     "target": "ES2022",

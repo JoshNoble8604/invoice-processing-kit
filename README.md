@@ -17,7 +17,7 @@ SharePoint "New Invoices"
    ▼
 FIN-0  claim: move to WIP (a file is never processed twice)
    ▼
-FIN-P  per invoice ──► DP-READ  OCR (Merlin IDP): every word with its box and confidence
+FIN-P  per invoice ──► FIN-OCR  OCR (Merlin IDP, tables): every word with its box and confidence
    │               ──► WF-I     AI field read (Merlin) + the rules
    │  record in invoice_extractions / invoice_ledger, words to Evidence/
    ▼
@@ -29,7 +29,7 @@ Exceptions (held for a person, or unreadable)        ◄── review app (Helix
 
 | Path | What it is |
 |---|---|
-| `tray/invoice-processing.project.json` | The Tray project: 9 workflows, 4 data table definitions, the FIN-API operation. No credentials or data. |
+| `tray/invoice-processing.project.json` | The Tray project: 10 workflows, 6 data table definitions, the FIN-API operation. No credentials or data. |
 | `tray/install.mjs` | Installs it into your workspace (see why below). |
 | `tray/config.example.json` | The settings you fill in. |
 | `app/` | The Helix review app (React + Helix functions), with its tests. |
@@ -79,6 +79,7 @@ Copy `tray/config.example.json` to `tray/config.json` and fill it in:
 | `inbox_folder_id` … `evidence_folder_id` | The five folder ids |
 | `own_company_names` | Your legal and trading names, comma-separated. Required: an invoice that names you as the vendor is held, and so is one addressed to a company that isn't one of these. For the samples, include `Northwind Traders Ltd`. |
 | `auto_approve_limit` | Invoices above this total always wait for a person |
+| `approval_policy` | Who may approve. Leave `<your Helix user id>` for now: you replace it in step 5 once the app shows your id. Until it holds a real admin, **every approval is refused**. |
 | `graph_subscription_id`, `graph_client_state_sha256` | Leave empty unless you set up instant pickup (step 7) |
 
 ## 3. Install the Tray project
@@ -93,7 +94,7 @@ TRAY_API_TOKEN=<token> node tray/install.mjs \
 ```
 
 Why a script and not Tray's Import: an import brings the workflows and their settings but not
-the data tables, and the workflows address table columns by id. The script creates the four
+the data tables, and the workflows address table columns by id. The script creates the six
 tables in your project, points every reference at them, then imports. It also adds the
 FIN-API operation. If that last part is refused, add it by hand: project → Operations → Create,
 name `financeapi`, `POST /finance-api`, workflow *Invoices - Review app connection (FIN-API)*.
@@ -130,9 +131,13 @@ token from step 4, and (optional) an **Anthropic** one. Then in `app/`:
    (the HTTP Bearer Token one) and `anthropic`. This writes their ids into `helix.config.ts`.
 2. Fill in the rest of `helix.config.ts`: `region` if you aren't on `us1`, the `config` values
    (the same ids as step 2), and `finApiUrl`, the address the installer printed.
-3. `npm ci && npx vitest run` (44 tests).
+3. `npm ci && npx vitest run` (104 tests; 8 that need the pipeline's step sources are skipped).
 4. `helix deploy --wait`. The first deploy creates the Helix project.
 5. In the Helix console, grant access to the people who review invoices.
+6. **Make yourself an admin.** Open the app's **Approval policy** page and copy your user id
+   ("Your user id is …"). In Tray, open the project's **Configuration** and replace
+   `<your Helix user id>` in `approval_policy` with it. Then, back on the Approval policy
+   page, add your approvers and reviewers and save: each save is kept as a version.
 
 No Ask Tray? Delete `functions/_agents`, `functions/_tools`, `functions/agent.post.ts`,
 `app/Assistant.tsx` and its line in `App.tsx`, and the `anthropic` lines in `helix.config.ts`.
@@ -176,10 +181,26 @@ FIN-HOOK on before creating the subscription: Graph checks the URL straight away
 - **Undo** a change before saving: per field, for the line items, or all at once.
 - **Approve or reject** sends only what you changed; the record keeps the values and boxes it
   replaced, and the next invoice from that vendor is read with your corrections in mind.
+- **Payment controls** are enforced by FIN-API, not the app: a reviewer saves corrections,
+  an approver approves up to `auto_approve_limit`, an admin above it, and large invoices need
+  two different approvers. Whoever changed a payment field (vendor, amounts, bank, line items)
+  cannot approve that invoice. New or changed bank details need a call-back record (who was
+  called, on what number) by someone other than the approver.
+- **The Approval policy page** lets admins set roles and the two-approver threshold. Each save
+  is a new, fingerprinted version in `approval_policy_versions`; if the history is edited or
+  deleted, approvals stop and the app shows why.
+- **An audit log**: every decision, allowed or refused, and every policy save is a row in
+  `invoice_events`.
 - **Check the read** records whether each field was read right, with any boxes you drew,
   without changing the invoice. Saved checks are what read accuracy is measured against.
 
 ## The workflows
+
+Every step has a plain-English name and every workflow a description saying what it does, so
+the canvas can be read without the code. Scripts are used only where the work is rules or
+reshaping data: the invoice rules, the payment controls, the OCR clean-up and the security
+checks. Everything else (moving files, dates, the data tables, calling other workflows) is a
+standard Tray step.
 
 | Workflow | Trigger | Does |
 |---|---|---|
@@ -190,7 +211,8 @@ FIN-HOOK on before creating the subscription: Graph checks the URL straight away
 | Invoices - Process an invoice (FIN-P) | Callable | Repairs a damaged PDF, OCR, field read, rules, files it |
 | Invoices - Handle an invoice that failed to process (FIN-PF) | Callable | Records the failure, moves the file to Exceptions |
 | Invoices - Read the fields and check the rules (WF-I) | Callable | The AI field read and every rule |
-| Documents - Read a document with Merlin IDP (DP-READ) | Callable | OCR into words, boxes and confidences |
+| Invoices - Read a document with Merlin IDP (FIN-OCR) | Callable | OCR (tables) into words, boxes and confidences |
+| Invoices - List invoices on file (FIN-LIST) | Callable | Every invoice already on file, for the duplicate, paid and bank checks |
 | Invoices - Review app connection (FIN-API) | API operation | List, decide, correct, check and sweep, for the app |
 
 ## Things to know

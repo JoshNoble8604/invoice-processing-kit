@@ -35,7 +35,7 @@ export function locate(words: PageWords | null, value: unknown): Box | null {
 
 /**
  * Where a tax rate is printed: "13%" as one word, or "13" followed by "%". A bare 13 could be
- * any figure on the page, so it is never taken alone (Lakeside Promotions's HST 13% showed as not found).
+ * any figure on the page, so it is never taken alone (a vendor's HST 13% showed as not found).
  */
 export function locatePercent(words: PageWords | null, value: unknown): Box | null {
   const rate = Number.parseFloat(String(value ?? "").replace(/%/g, ""));
@@ -188,4 +188,37 @@ export function wordsFromRuns(runs: TextRun[], pageWidth: number, pageHeight: nu
     }
   }
   return out;
+}
+
+/**
+ * What a click at (x, y) on a page picks, in fractions of the page: the word under the point,
+ * and the phrase it sits in, meaning the words either side of it on the same line with no
+ * more than a space between them. A column gap ends a phrase, so one cell of a table is
+ * picked and not the row. A value printed over more than one line is never one phrase. The
+ * reviewer draws a box for that, which is why dragging stays. `aspect` is the page's height
+ * over its width, so a gap can be measured against the height of the text.
+ */
+export function pickAt(page: { n: number; w: Word[] } | undefined, x: number, y: number, aspect = 11 / 8.5):
+  { word: Box; phrase: Box; text: string; wordText: string } | null {
+  if (!page?.w.length) return null;
+  const slack = 0.002;
+  let hit = -1, best = Infinity;
+  page.w.forEach(([, l, t, w, h], i) => {
+    if (x < l - slack || x > l + w + slack || y < t - slack || y > t + h + slack) return;
+    const area = w * h;
+    if (area < best) { best = area; hit = i; }
+  });
+  if (hit < 0) return null;
+  const at = page.w[hit];
+  const cy = (wd: Word) => wd[2] + wd[4] / 2;
+  const sameLine = (wd: Word) => Math.abs(cy(wd) - cy(at)) < Math.min(wd[4], at[4]) * 0.5;
+  const line = page.w.filter(sameLine).sort((a, b) => a[1] - b[1]);
+  let i = line.indexOf(at), j = i;
+  // A space is under the height of the text, even where the text layer spreads a run evenly
+  // over its characters; a column gap is several times it.
+  const close = (a: Word, b: Word) => b[1] - (a[1] + a[3]) <= Math.max(a[4], b[4]) * aspect;
+  while (i > 0 && close(line[i - 1], line[i])) i--;
+  while (j < line.length - 1 && close(line[j], line[j + 1])) j++;
+  const run = line.slice(i, j + 1);
+  return { word: union(page.n, [at]), phrase: union(page.n, run), text: run.map((wd) => wd[0]).join(" "), wordText: at[0] };
 }

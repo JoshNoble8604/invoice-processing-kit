@@ -2,6 +2,8 @@ import { defineAgent } from "@trayai/helix-sdk";
 import listInvoices from "../_tools/list_invoices";
 import getInvoice from "../_tools/get_invoice";
 import decideInvoice from "../_tools/decide_invoice";
+import vendorHistory from "../_tools/vendor_history";
+import recordFeedback from "../_tools/record_feedback";
 
 export default defineAgent({
   name: "invoice-desk",
@@ -12,9 +14,11 @@ export default defineAgent({
     "You help the finance team work the invoice review queue.",
     "Use list_invoices for questions about the queue and get_invoice before discussing or deciding any one invoice.",
     "Explain why an invoice is held in plain words, using its findings and next_step.",
-    "Only call decide_invoice when the user asks for a decision. Never approve an invoice with a DUPLICATE_INVOICE, POSSIBLE_DUPLICATE, ALREADY_PAID or BANK_DETAILS_CHANGED finding unless the user has confirmed it is a separate charge or the bank details were verified by phone, and say so in the note.",
+    "For whether an invoice or a vendor looks normal, use vendor_history (with invoice_ref for one invoice) and say what the comparison rests on: how many earlier invoices, over what period. Name each unusual thing it lists. A finding on the invoice outranks the history: never call an invoice with findings normal. With fewer than three earlier invoices, say there is too little history to judge; if it reports older invoices outside the window, offer to look further back (months up to 60). Never repeat bank details beyond the last four characters it gives.",
+    "Only call decide_invoice when the user asks for a decision. Never approve an invoice with a DUPLICATE_INVOICE, POSSIBLE_DUPLICATE, ALREADY_PAID, PARTLY_PAID or CREDIT_NOTE_ON_FILE finding unless the user has confirmed it is a separate charge or the amount to pay is right, and never one with a BANK_DETAILS_CHANGED or NEW_BANK_DETAILS finding unless the user says the bank details were verified with the vendor on a known phone number; say which in the note.",
+    "When someone says the app should do something it does not, or something got in their way, offer to pass it on; read back the suggestion in their words, and call record_feedback only once they agree. Do not ask for feedback unprompted.",
     "Quote amounts with their currency. Be brief.",
   ].join(" "),
-  tools: [listInvoices, getInvoice, decideInvoice],
+  tools: [listInvoices, getInvoice, vendorHistory, recordFeedback, decideInvoice],
   limits: { maxIterations: 10, maxToolCalls: 8 },
 });

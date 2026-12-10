@@ -1,5 +1,5 @@
 {
-  "sharepoint_drive_id": "b!… the document library's drive id",
+  "sharepoint_drive_id": "b!\u2026 the document library's drive id",
   "inbox_folder_id": "id of the folder invoices are dropped into (New Invoices)",
   "wip_folder_id": "id of WIP",
   "processed_folder_id": "id of Processed",
@@ -7,6 +7,7 @@
   "evidence_folder_id": "id of Evidence",
   "own_company_names": "Northwind Traders Ltd, Northwind Traders",
   "auto_approve_limit": "10000",
+  "approval_policy": "{\"admins\":[\"<your Helix user id>\"],\"approvers\":[],\"reviewers\":\"*\",\"two_approvers_above\":10}",
   "graph_subscription_id": "",
   "graph_client_state_sha256": ""
 }

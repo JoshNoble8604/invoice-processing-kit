@@ -3,6 +3,9 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { postJson } from "./api";
 import DocView, { type FieldBox, type Marked } from "./DocView";
 import type { Check, Label } from "@project/lib/checks";
+import { checksView } from "@project/lib/passed";
+import { suggestionsFor } from "@project/lib/suggest";
+import { controlsView, describeDecision } from "@project/lib/controls";
 import { lineParts, locate, locateNear, locatePercent, nearAnchor, type LinePart } from "@project/lib/locate";
 import {
   CURRENCY_CODES, DATE_FIELDS, FIELD_GROUPS, REVIEW_FLOOR, bucketOf, matchesOnFile, nextStep, policyFields, billToName, confirmableFlags, fieldText, findings, flaggedFields, label, MONEY_FIELDS, linesFlagged, longDate, money, shortLabel,
@@ -36,7 +39,7 @@ const MONEY_FINDINGS = new Set(["DUPLICATE_INVOICE", "POSSIBLE_DUPLICATE", "ALRE
 const BUCKET_NAMES: Record<string, string> = { needs_review: "Needs review", needs_approval: "Needs approval", approved: "Approved",
   filed: "Filed", rejected: "Rejected" };
 
-export default function Detail({ invoice, onBack, onDecided, all = [], onOpen, check = null, onChecked, toCheck = null }: {
+export default function Detail({ invoice, onBack, onDecided, all = [], onOpen, check = null, onChecked, toCheck = null, allChecks }: {
   invoice: Invoice; onBack: () => void; onDecided: () => Promise<void>;
   /** Everything on file, for the invoices a duplicate or paid finding is about. */
   all?: Invoice[]; onOpen?: (driveItemId: string) => void;
@@ -44,12 +47,17 @@ export default function Detail({ invoice, onBack, onDecided, all = [], onOpen, c
   check?: Check | null; onChecked?: () => Promise<void>;
   /** Opened from the To check tab: how many are left, and the screen opens ready to check. */
   toCheck?: number | null;
+  /** Every check on file, newest per invoice: corrections made while checking teach suggestions too. */
+  allChecks?: Map<string, Check>;
 }) {
   const s = invoice.summary ?? {};
   const fields = (invoice.fields ?? {}) as Record<string, FieldValue | any>;
   const flaggedRaw = useMemo(() => flaggedFields(invoice), [invoice]);
   const confirmableRed = useMemo(() => confirmableFlags(invoice), [invoice]);
   const issues = findings(invoice);
+  const checked = useMemo(() => checksView(invoice, all), [invoice, all]);
+  // Corrections reviewers keep making for this vendor, offered beside the field (lib/suggest.ts).
+  const suggestions = useMemo(() => new Map(suggestionsFor(invoice, all, allChecks).map((x) => [x.field, x])), [invoice, all, allChecks]);
   const policy = useMemo(() => policyFields(invoice), [invoice]);
   const matches = useMemo(() => matchesOnFile(invoice, all), [invoice, all]);
   const step = nextStep(invoice);
@@ -251,15 +259,25 @@ export default function Detail({ invoice, onBack, onDecided, all = [], onOpen, c
     if (linesFlagged(invoice)) open.add("Line items");
     setOpenGroups(open);
   }, [invoice.drive_item_id]);
+  // A section holding a suggestion opens too, once the history to make it has loaded.
+  useEffect(() => {
+    if (!suggestions.size) return;
+    setOpenGroups((x) => {
+      const n = new Set(x);
+      FIELD_GROUPS.forEach((g) => { if (g.keys.some((k) => suggestions.has(k))) n.add(g.title); });
+      return n;
+    });
+  }, [invoice.drive_item_id, suggestions]);
   const toggleGroup = (title: string, open: boolean) => setOpenGroups((x) => {
     const n = new Set(x); if (open) n.add(title); else n.delete(title); return n;
   });
   const groupOf = (k: string) => FIELD_GROUPS.find((g) => g.keys.includes(k))?.title;
   const settled = invoice.review_state === "approved" || invoice.review_state === "rejected";
+  const controls = useMemo(() => controlsView(invoice), [invoice]);
   // A settled invoice cannot be changed, but its read can still be checked.
   const locked = settled && !checking;
 
-  async function decide(decision: "approve" | "reject", why?: string) {
+  async function decide(decision: "approve" | "reject" | "save", why?: string) {
     if (linesChanged && parsedLines.bad.length) {
       setResult({ ok: false, text: `Line ${parsedLines.bad.map((i) => i + 1).join(", ")} has a number that is not a number. Fix it, or clear the cell.` });
       return;
@@ -274,9 +292,11 @@ export default function Detail({ invoice, onBack, onDecided, all = [], onOpen, c
           expect: { review_state: invoice.review_state, decisions: (invoice.validation?.decisions ?? []).length },
           // Rejecting confirms only what was ticked; approving also vouches for untouched amber fields.
           confirmed: [...new Set([...confirmedNow, ...(decision === "approve" ? lowUntouched : [])])].filter((k) => !changed.includes(k)) });
-      setResult({ ok: r.ok, text: r.ok
-        ? `${decision === "approve" ? "Approved" : "Rejected"}${r.moved_to ? ` and filed to ${r.moved_to}` : ""}.`
-        : r.message || "The decision was not recorded." });
+      if (r.ok && decision === "save") { setEdits({}); setLineRows(null); setBoxEdits({}); }
+      setResult({ ok: r.ok, text: !r.ok ? r.message || "The decision was not recorded."
+        : decision === "save" ? "Corrections saved. Nothing was approved or moved; an approver decides it next."
+        : r.review_state === "awaiting_approval" ? "Your approval is recorded. A second, different approver must approve it before it is filed."
+        : `${decision === "approve" ? "Approved" : "Rejected"}${r.moved_to ? ` and filed to ${r.moved_to}` : ""}.` });
       if (r.ok) await onDecided();
     } catch (e) {
       setResult({ ok: false, text: (e as Error).message });
@@ -337,14 +357,17 @@ export default function Detail({ invoice, onBack, onDecided, all = [], onOpen, c
           </div>
           {pdfBytes && !locked && (
             <p className={`draw-hint small ${active ? "on" : ""}`}>
-              {active ? <>Drag on the page to mark where <strong>{label(active)}</strong> is printed{pageWords && (textCount === null || textCount > 0) ? "; the words inside fill the field" : ""}.</>
-                : "Select a field, then drag on the page to mark where it is printed."}
+              {active
+                ? pageWords && (textCount === null || textCount > 0)
+                  ? <>Click the words for <strong>{label(active)}</strong> on the page (hold Alt / Option for one word), or drag a box around them if the outline is wrong or the value runs over more than one line.</>
+                  : <>Drag on the page to mark where <strong>{label(active)}</strong> is printed.</>
+                : "Select a field, then click its value on the page, or drag a box around it."}
             </p>
           )}
           {drawNote && <p className="muted small">{drawNote}</p>}
           <div className="pdf-scroll">
             {pdfBytes ? <DocView bytes={pdfBytes} marks={marks} active={active} onPick={pick} showAll={showAll}
-                onTextLayer={words ? undefined : setTextWords}
+                onTextLayer={words ? undefined : setTextWords} words={pageWords}
                 onDraw={active && !locked && !busy ? draw : undefined} />
               : <div className="pdf-empty">{pdfError ?? "Loading the PDF…"}</div>}
           </div>
@@ -393,6 +416,7 @@ export default function Detail({ invoice, onBack, onDecided, all = [], onOpen, c
               <ul>{warnings.map((w, i) => <li key={i}>{w.message}</li>)}</ul>
             </details>
           )}
+          <WhatWasChecked view={checked} openByDefault={issues.length === 0} />
 
           {FIELD_GROUPS.map((g) => {
             // Every field of a section, the empty ones too, so one the read missed can be filled in.
@@ -445,6 +469,18 @@ export default function Detail({ invoice, onBack, onDecided, all = [], onOpen, c
                           onChange={(e) => setEdits((x) => ({ ...x, [k]: e.target.value }))} />
                       )}
                       {f.by === "human" && f.was !== undefined && <small className="muted">was {fieldText(k, f.was ?? "empty")}</small>}
+                      {(() => {
+                        const sg = suggestions.get(k);
+                        if (!sg || locked || busy || edits[k] !== undefined) return null;
+                        return (
+                          <small className="suggest" title={`Changed on: ${sg.files.join(", ")}`}>
+                            Changed to “{sg.to}” on {sg.times} earlier invoices from this vendor
+                            {sg.lastAt ? `, last on ${longDate(sg.lastAt.slice(0, 10))}` : ""}{sg.against ? ` (kept as read on ${sg.against})` : ""}.{" "}
+                            <button type="button" className="link small" onClick={(e) => { e.preventDefault(); setEdits((x) => ({ ...x, [k]: sg.to })); }}>
+                              Use it</button>
+                          </small>
+                        );
+                      })()}
                       {(changed.includes(k) || boxEdits[k]) && !locked && !busy && (
                         <button type="button" className="link small undo" title="Put this field back as it was read"
                           onClick={(e) => { e.preventDefault(); undoField(k); }}>↺ Undo</button>
@@ -570,7 +606,7 @@ export default function Detail({ invoice, onBack, onDecided, all = [], onOpen, c
               <summary><h3>History</h3><span className="muted small">{decisions.length}</span></summary>
               <ul className="history">
                 {decisions.map((d, i) => (
-                  <li key={i}><strong>{d.decision}</strong> by {d.by} · {new Date(d.at).toLocaleString()}
+                  <li key={i}><strong>{describeDecision(d as any)}</strong> by {d.by}{(d as any).role ? ` (${(d as any).role})` : ""} · {new Date(d.at).toLocaleString()}
                     {d.corrected?.length ? ` · corrected ${d.corrected.map(label).join(", ")}` : ""}
                     {(d as any).confirmed?.length ? ` · confirmed ${(d as any).confirmed.map(label).join(", ")}` : ""}
                     {(d as any).lines_corrected ? " · corrected the line items" : ""}
@@ -612,21 +648,27 @@ export default function Detail({ invoice, onBack, onDecided, all = [], onOpen, c
             {!settled && lowUntouched.length > 0 && <p className="muted small">
               Approving also confirms {lowUntouched.length === 1 ? "the low-confidence field" : `the ${lowUntouched.length} low-confidence fields`} you left as read
               ({lowUntouched.map(label).join(", ")}). Correct any that are wrong first.</p>}
+            {!settled && <Controls invoice={invoice} busy={busy} onRecorded={onDecided} />}
             <label className="field">
               <span className="field-label">Note</span>
-              <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Optional — what you checked, or why you rejected it" />
+              <input value={note} onChange={(e) => setNote(e.target.value)}
+                placeholder={!settled && controls.needsReason.length ? "Needed to approve: why you are approving past what was found" : "Optional — what you checked, or why you rejected it"} />
             </label>
             {result && <div className={`banner ${result.ok ? "ok" : "error"}`}>{result.text}</div>}
             <div className="actions">
               {(changed.length > 0 || reboxed.length > 0 || linesChanged || confirmedNow.size > 0) && (
                 <button type="button" className="ghost" disabled={busy} onClick={undoAll}>↺ Undo all changes</button>
               )}
+              {!settled && (changed.length > 0 || reboxed.length > 0 || linesChanged || confirmedNow.size > 0) && (
+                <button type="button" className="ghost" disabled={busy} onClick={() => void decide("save")}>Save corrections only</button>
+              )}
               <button className="primary" disabled={busy} onClick={() => void decide("approve")}>
                 {busy ? "Recording…" : s.payable === false ? "Approve to file" : "Approve for payment"}
               </button>
               <button className="ghost" disabled={busy} onClick={() => void decide("reject")}>Reject</button>
             </div>
-            <p className="muted small">Approving records the decision and files the PDF to Processed. Nothing is paid or sent to an ERP from here.</p>
+            <p className="muted small">Approving records the decision and files the PDF to Processed once every approval it needs is in. Whoever changes
+              who is paid or how much cannot approve; save those corrections for an approver. Nothing is paid or sent to an ERP from here.</p>
           </div>
           )}
         </section>
@@ -638,6 +680,7 @@ export default function Detail({ invoice, onBack, onDecided, all = [], onOpen, c
 function stateLabel(inv: Invoice): string {
   switch (inv.review_state) {
     case "pending": return "Needs review";
+    case "awaiting_approval": return "Awaiting a second approval";
     case "approved": return "Approved by a reviewer";
     case "rejected": return "Rejected";
     case "auto_approved": return inv.summary?.payable === false ? "Filed automatically" : "Approved automatically";
@@ -653,3 +696,86 @@ const TITLES: Record<string, string> = {
   IBAN_CHECKSUM: "IBAN fails its check.", ROUTING_CHECKSUM: "Routing number fails its check.", VAT_CHECKSUM: "VAT number fails its check.",
 };
 function codeTitle(code?: string): string { return TITLES[code ?? ""] ?? ""; }
+
+/**
+ * What the pipeline checked and how each came out, with the figures behind it. Open by default
+ * on an invoice with nothing held, where it is the reason to trust it; closed when findings
+ * above already say what to look at. A check that did not run is never shown as passed.
+ */
+function WhatWasChecked({ view, openByDefault }: { view: ReturnType<typeof checksView>; openByDefault: boolean }) {
+  const counts = { passed: 0, noted: 0, held: 0 };
+  for (const r of view.rows) counts[r.status]++;
+  if (!view.recorded && !view.rows.length) {
+    return <p className="muted small checks-none">Read before the pipeline recorded which checks it ran, so only what failed is known.</p>;
+  }
+  const parts = [counts.passed && `${counts.passed} passed`, counts.noted && `${counts.noted} with a note`, counts.held && `${counts.held} held it`].filter(Boolean);
+  return (
+    <details className="checks-run" open={openByDefault}>
+      <summary>What was checked: {parts.join(", ")}</summary>
+      {!view.recorded && <p className="muted small">Read before the pipeline recorded its checks; only the check against what is on file can be shown.</p>}
+      <ul>
+        {view.rows.map((r) => (
+          <li key={r.id} className={`check ${r.status}`}>
+            <span className="mark" aria-label={r.status}>{r.status === "passed" ? "✓" : r.status === "noted" ? "!" : "✕"}</span>
+            <span><strong>{r.title}</strong>{r.detail && <> {r.detail}</>}</span>
+          </li>
+        ))}
+      </ul>
+      {view.notRun.length > 0 && (
+        <p className="muted small">Not checked on this invoice: {view.notRun.map((n) => `${n.title.toLowerCase()} (${n.why})`).join("; ")}.</p>
+      )}
+    </details>
+  );
+}
+
+/**
+ * The payment controls on an open invoice: approvals so far, who may not approve, and the bank
+ * call-back. FIN-API enforces all of it; this says what is needed before anyone presses a button.
+ */
+function Controls({ invoice, busy, onRecorded }: { invoice: Invoice; busy: boolean; onRecorded: () => Promise<void> }) {
+  const c = controlsView(invoice);
+  const [open, setOpen] = useState(false);
+  const [phone, setPhone] = useState("");
+  const [contact, setContact] = useState("");
+  const [confirmed, setConfirmed] = useState(false);
+  const [state, setState] = useState<{ busy?: boolean; ok?: boolean; text?: string }>({});
+  async function record() {
+    setState({ busy: true });
+    try {
+      const r = await postJson<{ ok: boolean; message: string }>("/decide", { drive_item_id: invoice.drive_item_id, decision: "verify_bank",
+        verification: { method: "call-back", phone: phone.trim(), contact: contact.trim(), confirmed: true },
+        expect: { review_state: invoice.review_state, decisions: (invoice.validation?.decisions ?? []).length } });
+      setState({ ok: r.ok, text: r.ok ? "Call-back recorded. Someone other than you must approve the invoice." : r.message });
+      if (r.ok) { setOpen(false); await onRecorded(); }
+    } catch (e) { setState({ ok: false, text: (e as Error).message }); }
+  }
+  if (!c.approvals.length && !c.bankHold && !c.correctedPayment.length) return null;
+  return (
+    <div className="controls small">
+      {c.approvals.length > 0 && <p>Approved so far by {c.approvals.map((a) => `${a.by}${a.role ? ` (${a.role})` : ""}`).join(", ")}; a second, different approver is needed.</p>}
+      {c.correctedPayment.length > 0 && <p className="muted">Changed who is paid or how much, so may not approve: {c.correctedPayment.join(", ")}.</p>}
+      {c.bankHold && (c.callBack
+        ? <p>Bank details confirmed by call-back: {describeDecision(c.callBack)} by {c.callBack.by}{c.callBack.at ? `, ${new Date(c.callBack.at).toLocaleString()}` : ""}.</p>
+        : <>
+            <p><strong>New or changed bank details.</strong> Before anyone approves, someone who will not approve it calls the vendor back on a
+              number already held for them (never one printed on the invoice or in the email it came with) and records the call here.</p>
+            {!open ? <button type="button" className="ghost" disabled={busy} onClick={() => setOpen(true)}>Record a call-back</button> : (
+              <form className="callback" onSubmit={(e) => { e.preventDefault(); void record(); }}>
+                <label className="field"><span className="field-label">Number called</span>
+                  <input value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="From the vendor record or an earlier contract" /></label>
+                <label className="field"><span className="field-label">Who confirmed</span>
+                  <input value={contact} onChange={(e) => setContact(e.target.value)} placeholder="Name and role at the vendor" /></label>
+                <label className="check-line"><input type="checkbox" checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} />
+                  They confirmed these bank details: {String(invoice.summary?.bank_ref ?? "")}</label>
+                <div className="actions">
+                  <button type="submit" className="primary" disabled={state.busy || !confirmed || phone.replace(/\D/g, "").length < 6 || !contact.trim()}>
+                    {state.busy ? "Recording…" : "Record the call-back"}</button>
+                  <button type="button" className="ghost" onClick={() => setOpen(false)} disabled={state.busy}>Cancel</button>
+                </div>
+              </form>
+            )}
+          </>)}
+      {state.text && <div className={`banner ${state.ok ? "ok" : "error"}`}>{state.text}</div>}
+    </div>
+  );
+}

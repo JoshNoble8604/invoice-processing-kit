@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { getJson, postJson, SignInError } from "./api";
 import Detail from "./Detail";
 import Metrics from "./Metrics";
+import Policy, { loadPolicy, type PolicyView } from "./Policy";
 import Assistant from "./Assistant";
 import { latestChecks, type Check } from "@project/lib/checks";
 import {
@@ -50,6 +51,9 @@ export default function App() {
   const [q, setQ] = useState("");
   const [openId, setOpenId] = useState<string | null>(null);
   const [showMetrics, setShowMetrics] = useState(false);
+  const [showPolicy, setShowPolicy] = useState(false);
+  const [policy, setPolicy] = useState<PolicyView | null>(null);
+  useEffect(() => { void loadPolicy().then((r) => setPolicy(r.view)); }, []);
   const [sweep, setSweep] = useState<string | null>(null);
   const [checks, setChecks] = useState<Map<string, Check>>(new Map());
   const [checkError, setCheckError] = useState<string | null>(null);
@@ -117,7 +121,8 @@ export default function App() {
         </div>
         <div className="top-actions">
           {data?.generated_at && <span className="muted">as of {when(data.generated_at)}</span>}
-          <button className={showMetrics ? "primary" : "ghost"} onClick={() => { setOpenId(null); setShowMetrics((x) => !x); }}>{showMetrics ? "Queue" : "Metrics"}</button>
+          <button className={showMetrics ? "primary" : "ghost"} onClick={() => { setOpenId(null); setShowPolicy(false); setShowMetrics((x) => !x); }}>{showMetrics ? "Queue" : "Metrics"}</button>
+          <button className={showPolicy ? "primary" : "ghost"} onClick={() => { setOpenId(null); setShowMetrics(false); setShowPolicy((x) => !x); }}>{showPolicy ? "Queue" : "Approval policy"}</button>
           <button className="ghost" onClick={() => void runSweep()}>Check inbox now</button>
           <button className="ghost" onClick={() => { void load(); void loadChecks(); }} disabled={loading}>{loading ? "Loading…" : "Refresh"}</button>
           <button className="ghost theme-toggle" onClick={toggleTheme}>{theme === "dark" ? "Light mode" : "Dark mode"}</button>
@@ -127,8 +132,16 @@ export default function App() {
       {sweep && <div className="banner info" role="status">{sweep}</div>}
       {error && <div className="banner error" role="alert">{error}</div>}
       {checkError && <div className="banner error" role="alert">{checkError}</div>}
+      {policy && !policy.ok && !showPolicy && (
+        <div className="banner error" role="alert">
+          Approvals are stopped: the approval policy failed its check ({policy.problem}){" "}
+          <button className="link" onClick={() => { setOpenId(null); setShowMetrics(false); setShowPolicy(true); }}>Open the approval policy</button>
+        </div>
+      )}
 
-      {showMetrics ? (
+      {showPolicy ? (
+        <Policy invoices={invoices} onBack={() => setShowPolicy(false)} onChanged={setPolicy} />
+      ) : showMetrics ? (
         <Metrics invoices={invoices} checks={checks} onBack={() => setShowMetrics(false)} />
       ) : current ? (
         <Detail
@@ -138,6 +151,7 @@ export default function App() {
           all={invoices}
           onOpen={(id) => setOpenId(id)}
           check={checks.get(current.drive_item_id) ?? null}
+          allChecks={checks}
           onChecked={async () => {
             await loadChecks();
             // Working through the To check tab: straight on to the next invoice nobody has checked.

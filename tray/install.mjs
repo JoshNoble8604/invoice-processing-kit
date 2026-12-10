@@ -6,7 +6,7 @@
 //
 // Tray's project import brings the workflows and their Configuration data, but not the
 // data tables: the workflows would still point at tables in our workspace. So this script
-// creates the four tables in your project first, rewrites every table and column id in the
+// creates the six tables in your project first, rewrites every table and column id in the
 // export to yours, then imports. Run it against an empty project. Running it again on the
 // same project reuses the tables it made and re-imports over the workflows.
 //
