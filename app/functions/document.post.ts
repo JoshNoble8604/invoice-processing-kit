@@ -29,6 +29,13 @@ export default defineFunction<typeof input>(async (ctx) => {
   const meta = await sp.get(base, { timeout: 30_000 });
   if (meta.status !== 200) return { ok: false, content_base64: "", name: "", message: `SharePoint returned HTTP ${meta.status}.` };
   const body = meta.body as any;
+  // Only invoices: a file in one of the pipeline's folders, never anything else in the drive
+  // (security review F-08). A folder id missing from config refuses rather than allows.
+  const c = ctx.config as any;
+  const folders = [c?.inboxFolderId, c?.wipFolderId, c?.processedFolderId, c?.exceptionsFolderId].filter(Boolean).map(String);
+  if (!folders.includes(String(body?.parentReference?.id ?? ""))) {
+    return { ok: false, content_base64: "", name: "", message: "That file is not in the invoice folders." };
+  }
   if ((body?.size ?? 0) > MAX_BYTES) return { ok: false, content_base64: "", name: body?.name ?? "", message: "File is too large to preview." };
   const url = body?.["@microsoft.graph.downloadUrl"];
   if (!url) return { ok: false, content_base64: "", name: body?.name ?? "", message: "SharePoint did not return a download URL." };

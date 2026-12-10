@@ -368,6 +368,7 @@ export function nextStep(inv: Invoice): string | null {
   const amount = `${money(s.total, s.currency)}${s.vendor_name ? ` with ${s.vendor_name}` : ""}`;
   if (codes.has("NOT_A_BILL")) return "Reject it, or correct the kind if it is a bill.";
   if (codes.has("BANK_DETAILS_CHANGED") || codes.has("NEW_BANK_DETAILS")) return "Call the vendor back on a number you already hold (never one on the invoice) and record the call below; someone other than the approver must make it.";
+  if (codes.has("NEW_VENDOR")) return "First bill from this vendor. Check they are a real supplier someone here buys from (a contract, a PO or the person who ordered) before approving; later bills from them then flow on their own.";
   if (codes.has("DUPLICATE_INVOICE")) return "Compare it with the invoice on file below. If it is the same bill, reject it as a duplicate; approve only if it is a separate charge.";
   if (codes.has("POSSIBLE_DUPLICATE")) return "Same vendor and amount as an invoice on file, under a number that reads differently. Compare them below; reject it if it is the same bill.";
   if (codes.has("BILLED_TO_OTHER_COMPANY")) return "It is addressed to another company. Reject it unless it was meant for us, and if so add that name to own_company_names.";

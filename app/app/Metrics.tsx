@@ -8,7 +8,7 @@ import { scoreChecks, type Check } from "@project/lib/checks";
 const TITLES: Record<string, string> = {
   OVER_APPROVAL_LIMIT: "Over the approval limit", NO_APPROVAL_LIMIT: "No approval limit for the currency",
   DUPLICATE_INVOICE: "Duplicate", ALREADY_PAID: "Already paid", PARTLY_PAID: "Partly paid", CREDIT_NOTE_ON_FILE: "Credit note on file",
-  BANK_DETAILS_CHANGED: "Bank details changed", NEW_BANK_DETAILS: "First bank details", NOT_A_BILL: "Not a bill",
+  BANK_DETAILS_CHANGED: "Bank details changed", NEW_BANK_DETAILS: "First bank details", NEW_VENDOR: "New vendor", NOT_A_BILL: "Not a bill",
   DOES_NOT_ADD_UP: "Does not add up", SUSPECTED_MISREAD: "Suspected misread", NOT_ON_PAGE: "Not found on the page",
   TAX_RATE_MISMATCH: "Tax rate mismatch", DUE_DATE_IMPLAUSIBLE: "Implausible due date", DUE_BEFORE_INVOICE: "Due before invoice date",
   VENDOR_IS_CUSTOMER: "Vendor read as the customer", BILLED_TO_OTHER_COMPANY: "Addressed to another company", POSSIBLE_DUPLICATE: "Possible duplicate", MISSING_REQUIRED: "Required field missing", BAD_DATE: "Unreadable date",

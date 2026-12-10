@@ -110,17 +110,23 @@ The script prints the FIN-API address. Keep it for step 5.
    triggered workflow off.
 3. Check the token reaches FIN-API:
 
+   Read the token into a variable without echoing it, so it stays out of your shell history,
+   then call FIN-API and clear it:
+
    ```
-   curl -s -X POST <FIN-API address> -H "Authorization: Bearer <client token>" \
+   read -rs FINAPI_TOKEN
+   curl -s -X POST <FIN-API address> -H "Authorization: Bearer $FINAPI_TOKEN" \
      -H "Content-Type: application/json" -d '{"action":"list"}'
+   unset FINAPI_TOKEN
    ```
 
    JSON back means it works. `403` means the client isn't allowed the operation (step 1);
    `404` means the operation doesn't exist (step 3); `401` means the token is wrong.
 
 To check the pipeline before the app: drop `samples/01_brightwater_BW-10482.pdf` into New
-Invoices and run FIN-SCHED from the builder. Within a minute the file moves to Processed and a
-row appears in `invoice_extractions` with `auto_approved`.
+Invoices and run FIN-SCHED from the builder. Within a minute the file moves to Exceptions and a
+row appears in `invoice_extractions`, `pending` with `NEW_VENDOR`: the first bill from any
+vendor waits for a person (see "Things to know").
 
 ## 5. Deploy the review app
 
@@ -131,7 +137,7 @@ token from step 4, and (optional) an **Anthropic** one. Then in `app/`:
    (the HTTP Bearer Token one) and `anthropic`. This writes their ids into `helix.config.ts`.
 2. Fill in the rest of `helix.config.ts`: `region` if you aren't on `us1`, the `config` values
    (the same ids as step 2), and `finApiUrl`, the address the installer printed.
-3. `npm ci && npx vitest run` (104 tests; 8 that need the pipeline's step sources are skipped).
+3. `npm ci && npx vitest run` (136 tests; 8 that need the pipeline's step sources are skipped).
 4. `helix deploy --wait`. The first deploy creates the Helix project.
 5. In the Helix console, grant access to the people who review invoices.
 6. **Make yourself an admin.** Open the app's **Approval policy** page and copy your user id
@@ -242,7 +248,23 @@ standard Tray step.
   `DUPLICATE_INVOICE`. The same vendor, currency and total with either the same invoice date or
   a number that matches once look-alike characters (O/0, l/1, S/5) are folded together is
   `POSSIBLE_DUPLICATE`: a re-scan that misread the number.
+- **A vendor's first bill always waits for a person** (`NEW_VENDOR`). Until someone has
+  approved one bill from a vendor, nothing from them is approved automatically, so a made-up
+  bill from a made-up vendor cannot slip through because it adds up and is under the limit.
+  Once one is approved, that vendor's later bills flow as usual. Receipts and credit notes are
+  not held for this.
 - **A vendor's first bank details always wait for a person**, and any later change is held.
+- **What a document says is never taken as an instruction.** The file name and the text read
+  from the page reach the AI only between document markers, cleaned of anything that could
+  close them, and the prompt says to read them as data. Every value must also be found on the
+  page, and the rules above are plain code the AI cannot change.
+- **Problems are raised without anyone asking.** Every 30 minutes the review app checks for
+  files that failed or are stuck mid-read, invoices waiting more than 3 days, files left in New
+  Invoices (intake stopped), a broken approval policy or field settings, and a queue too long
+  to show. Each is shown as a banner in the app and logged once as an error (`helix logs
+  --errors`); `GET /alerts` returns the same list for a Teams, Slack or email hook. The limits
+  are config values (`alertStallMinutes`, `alertInboxMinutes`, `alertWaitDays`,
+  `alertFailedDays`).
 - **Amounts come from the totals block.** Subtotal, discount, tax and shipping are taken only
   where the invoice prints them once for the whole bill; a per-line adjustment or tax column
   stays with its line. A receipt with no number of its own is filed without one (its title,
@@ -254,3 +276,23 @@ standard Tray step.
   line, all of which were checked, is kept in `Evidence/<file id>.json`, and the review app
   shows them all.
 - These are reference implementations: review and adapt them before production use.
+
+## Security: the FIN-API client token
+
+The review app checks who you are and FIN-API enforces the approval policy (roles, two
+approvers, no approving your own corrections, bank call-backs). But FIN-API takes the reviewer's
+user id from the app's request: it trusts whoever holds the API Management client token to say
+who is deciding. **Treat that token as an admin credential.**
+
+- Create one API Management client for the review app and give its token to nobody and nothing
+  else. Hold it only in the Tray HTTP Bearer Token authentication the app uses.
+- Do not grant other clients the `financeapi` operation, and do not use the `finapi`
+  authentication in other workflows.
+- If the token has been pasted anywhere (a terminal, a chat, a ticket), delete the client and
+  create a new one.
+- The review app only shows files in the pipeline's own folders (New Invoices, WIP, Processed,
+  Exceptions), and Ask Tray sees only the last four characters of bank details.
+
+Before real payments depend on `auto_approved`, add a signature the app makes and FIN-API checks
+for each decision (a shared secret in a Tray authentication), so a stolen token alone cannot
+approve.

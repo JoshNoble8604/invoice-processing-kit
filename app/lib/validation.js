@@ -1576,6 +1576,7 @@ function priorFindings(current, priors, selfId) {
         paid_by: null,
         bank_changed_from: null,
         bank_new: false,
+        vendor_new: false,
         payments: [],
         credits: [],
         paid_amount: null,
@@ -1689,9 +1690,15 @@ function priorFindings(current, priors, selfId) {
             out.bank_changed_from = known[0].file_name || known[0].drive_item_id;
         }
     }
+    if (c.payable !== false && !PAYMENT_KINDS[kind] && kind !== "credit_note" && !out.bank_new) {
+        var vendorNow = keyVendor(key);
+        out.vendor_new = vendorNow !== "" && !others.some(function(p) {
+            return keyVendor(summaryKey(p.summary)) === vendorNow && p.review_state !== "rejected" && bankTrusted(p);
+        });
+    }
     return out;
 }
-function applyPriorFindings(record, priors, selfId) {
+function applyPriorFindings(record, priors, selfId, opts) {
     var r = JSON.parse(JSON.stringify(record || {}));
     r.summary = r.summary || {};
     r.validation = r.validation || {};
@@ -1762,6 +1769,13 @@ function applyPriorFindings(record, priors, selfId) {
             message: "First bank details on file for " + (r.summary.vendor_name || "this vendor") + " \u2014 confirm them with the vendor on a known number before paying"
         });
     }
+    if (f.vendor_new && !(opts && opts.history)) {
+        errors.push({
+            field: "vendor_name",
+            code: "NEW_VENDOR",
+            message: "First bill from " + (r.summary.vendor_name || "this vendor") + " \u2014 nothing from them has been approved yet, so a person checks the vendor is real before it is paid"
+        });
+    }
     r.summary.prior_findings = f;
     var checks = r.validation.checks = r.validation.checks && typeof r.validation.checks === "object" ? r.validation.checks : {};
     var heldBy = function(codes) {
@@ -1777,7 +1791,7 @@ function applyPriorFindings(record, priors, selfId) {
     if (summaryKey(r.summary) && r.summary.bank_ref) {
         checks.bank = heldBy(["BANK_DETAILS_CHANGED", "NEW_BANK_DETAILS"]);
     }
-    var heldFor = { DUPLICATE_INVOICE: 1, POSSIBLE_DUPLICATE: 1, ALREADY_PAID: 1, PARTLY_PAID: 1, CREDIT_NOTE_ON_FILE: 1, BANK_DETAILS_CHANGED: 1, NEW_BANK_DETAILS: 1 };
+    var heldFor = { DUPLICATE_INVOICE: 1, POSSIBLE_DUPLICATE: 1, ALREADY_PAID: 1, PARTLY_PAID: 1, CREDIT_NOTE_ON_FILE: 1, BANK_DETAILS_CHANGED: 1, NEW_BANK_DETAILS: 1, NEW_VENDOR: 1 };
     if (errors.some(function(e) {
         return heldFor[e.code];
     })) {
@@ -1818,7 +1832,7 @@ function backfillPriorFindings(rows) {
             return r.summary && PAYMENT_KINDS[String(r.summary.document_kind || "invoice")];
         });
         var rec = { summary: row.summary, validation: row.validation || { errors: [] }, review_state: row.review_state };
-        var out = applyPriorFindings(rec, before.concat(laterReceipts).map(asPrior), row.drive_item_id);
+        var out = applyPriorFindings(rec, before.concat(laterReceipts).map(asPrior), row.drive_item_id, { history: true });
         if (out.review_state !== row.review_state) {
             effective[row.row_id] = out.review_state;
             changes.push({ row_id: row.row_id, drive_item_id: row.drive_item_id, file_name: row.file_name, record: out });

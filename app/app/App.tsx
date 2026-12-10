@@ -5,6 +5,7 @@ import Metrics from "./Metrics";
 import Policy, { loadPolicy, type PolicyView } from "./Policy";
 import Fields, { loadFields, type FieldsView } from "./Fields";
 import Assistant from "./Assistant";
+import type { Alert } from "@project/lib/alerts";
 import { latestChecks, type Check } from "@project/lib/checks";
 import {
   applyFieldSettings, bucketOf, confidenceLine, heldForConfidence, isWithdrawn, money, openByCurrency, stats, whyLine,
@@ -61,6 +62,16 @@ export default function App() {
   const onFields = (v: FieldsView | null) => { applyFieldSettings(v?.ok ? v.settings : null); setFieldsView(v); };
   useEffect(() => { void loadFields().then((r) => onFields(r.view)); }, []);
   const [sweep, setSweep] = useState<string | null>(null);
+  // Standing alerts (failed or stalled files, long waits, an inbox nobody sweeps). The policy and
+  // field-settings ones have their own banners below, so they are not repeated here.
+  const [alerts, setAlerts] = useState<Alert[]>([]);
+  const loadAlerts = useCallback(async () => {
+    try {
+      const r = await getJson<{ alerts: Alert[] }>("/alerts");
+      setAlerts((r.alerts ?? []).filter((a) => !/^(policy|fields):broken/.test(a.id)));
+    } catch { /* the queue's own error banner covers an unreachable service */ }
+  }, []);
+  useEffect(() => { void loadAlerts(); }, [loadAlerts]);
   const [checks, setChecks] = useState<Map<string, Check>>(new Map());
   const [checkError, setCheckError] = useState<string | null>(null);
 
@@ -131,7 +142,7 @@ export default function App() {
           <button className={showFields ? "primary" : "ghost"} onClick={() => toggle("fields")}>{showFields ? "Queue" : "Fields"}</button>
           <button className={showPolicy ? "primary" : "ghost"} onClick={() => toggle("policy")}>{showPolicy ? "Queue" : "Approval policy"}</button>
           <button className="ghost" onClick={() => void runSweep()}>Check inbox now</button>
-          <button className="ghost" onClick={() => { void load(); void loadChecks(); }} disabled={loading}>{loading ? "Loading…" : "Refresh"}</button>
+          <button className="ghost" onClick={() => { void load(); void loadChecks(); void loadAlerts(); }} disabled={loading}>{loading ? "Loading…" : "Refresh"}</button>
           <button className="ghost theme-toggle" onClick={toggleTheme}>{theme === "dark" ? "Light mode" : "Dark mode"}</button>
         </div>
       </header>
@@ -139,6 +150,12 @@ export default function App() {
       {sweep && <div className="banner info" role="status">{sweep}</div>}
       {error && <div className="banner error" role="alert">{error}</div>}
       {checkError && <div className="banner error" role="alert">{checkError}</div>}
+      {alerts.length > 0 && (
+        <div className={`banner ${alerts.some((a) => a.level === "error") ? "error" : "warn"}`} role="alert">
+          <strong>Needs attention</strong>
+          <ul className="alerts">{alerts.map((a) => <li key={a.id}>{a.text}</li>)}</ul>
+        </div>
+      )}
       {policy && !policy.ok && !showPolicy && (
         <div className="banner error" role="alert">
           Approvals are stopped: the approval policy failed its check ({policy.problem}){" "}
