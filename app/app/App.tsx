@@ -44,7 +44,33 @@ function when(iso?: string | null): string {
   return isNaN(d.getTime()) ? "—" : d.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
 }
 
+/**
+ * Someone who can open the app but holds none of its Helix roles: every other route refuses them
+ * (functions/_shared/access.ts), so say why and how to get one instead.
+ */
 export default function App() {
+  const [me, setMe] = useState<{ user_id: string; name: string; roles: string[] } | null>(null);
+  const [meError, setMeError] = useState("");
+  useEffect(() => {
+    void getJson<{ user_id: string; name: string; roles: string[] }>("/me").then(setMe).catch((e) => setMeError((e as Error).message));
+  }, []);
+  if (meError) return <main className="no-role"><h1>Invoice review</h1><p role="alert">{meError}</p></main>;
+  if (!me) return <main className="no-role"><p className="muted">Loading…</p></main>;
+  if (!me.roles.length) {
+    return (
+      <main className="no-role">
+        <h1>Invoice review</h1>
+        <p>{me.name ? `${me.name}, you` : "You"} don't have a role in this app yet.</p>
+        <p>An admin gives you one on the app's <strong>Access Control</strong> tab in Helix: AP user, Manager, Rules editor or Admin.
+          It applies as soon as they save it; then reload this page.</p>
+        <p className="muted small">Your user id, if they ask for it: <code>{me.user_id || "unknown"}</code></p>
+      </main>
+    );
+  }
+  return <Workspace />;
+}
+
+function Workspace() {
   const [theme, setTheme] = useState(() => document.documentElement.dataset.theme ?? "dark");
   function toggleTheme() {
     const next = theme === "dark" ? "light" : "dark";

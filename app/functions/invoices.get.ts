@@ -1,6 +1,10 @@
 import { defineFunction } from "@trayai/helix-sdk";
 import { z } from "zod";
 import { callFinApi } from "../lib/finapi";
+import { APP_USERS } from "./_shared/access";
+
+/** Only people holding one of the app's Helix roles (functions/_shared/access.ts). */
+export const access = APP_USERS;
 
 // Every invoice the pipeline has read, joined to its ledger row, straight from the Tray
 // tables via FIN-API "list". Nothing is cached here: what the reviewer sees is what is on file.

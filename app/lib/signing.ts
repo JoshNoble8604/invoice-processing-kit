@@ -49,3 +49,9 @@ export function signRequest(key: SigningKey, request: Record<string, unknown>, n
 export function sessionUser(ctx: any): string {
   return String(ctx?.identity?.user?.id ?? ctx?.userId ?? "");
 }
+
+/** The Helix role ids the signed-in user holds on this app ([] for none, or no session). */
+export function sessionRoles(ctx: any): string[] {
+  const r = ctx?.identity?.user?.roles;
+  return Array.isArray(r) ? r.map((x: unknown) => String(x)) : [];
+}

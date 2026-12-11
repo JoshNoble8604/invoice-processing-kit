@@ -2,6 +2,10 @@ import { defineFunction } from "@trayai/helix-sdk";
 import { z } from "zod";
 import { callFinApi } from "../lib/finapi";
 import { draftKey, type Draft } from "../lib/rejections";
+import { APP_USERS } from "./_shared/access";
+
+/** Only people holding one of the app's Helix roles (functions/_shared/access.ts). */
+export const access = APP_USERS;
 
 // The follow-up a rejection calls for, drafted by the Tray agent (FIN-API rejection_draft →
 // FIN-REJECT): the request for a PO, a corrected invoice, a reissue, or an internal call-back task

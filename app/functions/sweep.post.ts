@@ -1,6 +1,10 @@
 import { defineFunction } from "@trayai/helix-sdk";
 import { z } from "zod";
 import { callFinApi } from "../lib/finapi";
+import { APP_USERS } from "./_shared/access";
+
+/** Only people holding one of the app's Helix roles (functions/_shared/access.ts). */
+export const access = APP_USERS;
 
 // "Check the inbox now". Intake already runs on SharePoint's change notifications and an
 // hourly sweep; this is for a demo that cannot wait a minute.

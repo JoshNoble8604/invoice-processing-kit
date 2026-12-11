@@ -114,11 +114,15 @@ exports.step = function (input) {
   var policyOut = {};
   var now = new Date().toISOString();
   var asker = b.user === undefined || b.user === null ? '' : String(b.user).trim();
+  // Who holds which role comes from Helix (2026-12-11): the app signs the roles the platform
+  // gave the signed-in user (b.roles). Without that list (a scheduled run) the policy's own lists
+  // apply; with an empty one, nothing is allowed.
+  state = withHelixRoles(state, asker, b.roles);
 
   if (action === 'policy') { policyOut = { record: policyView(state, asker, limits) }; }
 
   if (action === 'policy_save') {
-    var plan = planPolicySave({ state: state, user: asker, proposed: b.policy, expect_version: b.expect_version, note: b.note, now: now });
+    var plan = planPolicySave({ state: state, user: asker, proposed: b.policy, expect_version: b.expect_version, note: b.note, now: now, roster: b.roster });
     var who = state.policy && state.policy.admins.indexOf(asker) !== -1 ? 'admin'
       : (state.settings_admins || []).indexOf(asker) !== -1 ? 'settings admin' : '';
     var evt = { at: now, drive_item_id: 'approval_policy', file_name: '', action: 'policy_save', by: asker || 'unknown', role: who,

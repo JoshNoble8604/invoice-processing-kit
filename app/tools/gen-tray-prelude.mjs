@@ -131,7 +131,7 @@ const BUNDLES = {  'FIN-0.claim': {
   'FIN-API.read-action': {
     what: 'Read which versions of the approval policy and the field settings are in force, and plan new ones an admin saves',
     needs: ['readPolicyVersions', 'planPolicySave', 'policyView', 'readApprovalLimits',
-      'readFieldSettings', 'planFieldSettingsSave', 'fieldSettingsView', 'settingsRules', 'rereadRequest', 'verifySignedRequest'],
+      'readFieldSettings', 'planFieldSettingsSave', 'fieldSettingsView', 'settingsRules', 'rereadRequest', 'verifySignedRequest', 'withHelixRoles'],
   },
   'WF-I.script-2': {
     what: 'Check the field settings admins saved, and tell the model about their fields',

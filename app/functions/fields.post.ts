@@ -1,6 +1,10 @@
 import { defineFunction } from "@trayai/helix-sdk";
 import { z } from "zod";
 import { callFinApi } from "../lib/finapi";
+import { APP_USERS } from "./_shared/access";
+
+/** Only people holding one of the app's Helix roles (functions/_shared/access.ts). */
+export const access = APP_USERS;
 
 // Save a new version of the field settings. Who may save, and what the settings may hold (no
 // hiding a field the checks read, names that fit, one row's worth), is decided by FIN-API, never

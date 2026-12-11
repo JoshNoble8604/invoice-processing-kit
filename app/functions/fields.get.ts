@@ -1,6 +1,10 @@
 import { defineFunction } from "@trayai/helix-sdk";
 import { z } from "zod";
 import { callFinApi } from "../lib/finapi";
+import { APP_USERS } from "./_shared/access";
+
+/** Only people holding one of the app's Helix roles (functions/_shared/access.ts). */
+export const access = APP_USERS;
 
 // The field settings in force: custom fields, labels, guidance for the model and hidden fields,
 // with their history and whether the signed-in person may change them. FIN-API reads them from

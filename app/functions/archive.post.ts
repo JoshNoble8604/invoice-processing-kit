@@ -1,5 +1,9 @@
 import { defineFunction } from "@trayai/helix-sdk";
 import { z } from "zod";
+import { APP_USERS } from "./_shared/access";
+
+/** Only people holding one of the app's Helix roles (functions/_shared/access.ts). */
+export const access = APP_USERS;
 
 // An archived invoice's full row, from its archive file. FIN-RETAIN copies a settled invoice's
 // row to SharePoint 90 days after it was last read and cuts the table row down (fields_json then

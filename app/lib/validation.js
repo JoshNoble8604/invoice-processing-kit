@@ -2699,38 +2699,71 @@ function netsuiteBillOutcome(plan, before, after, post, now, row) {
 }
 
 /**
- * FIN-NSB: attach the invoice PDF to its vendor bill, through the RESTlet (attach_to_bill).
+ * FIN-NSB: put the invoice PDF on its vendor bill. Two routes (2026-12-11):
+ *   restlet - the RESTlet's attach_to_bill, when $.config.netsuite_restlet_url is set: a real
+ *             attachment (the bill's Communication > Files);
+ *   soap    - otherwise, with no RESTlet at all: the SOAP connector adds the PDF to the File
+ *             Cabinet folder $.config.netsuite_pdf_folder_id and sets the bill's "Invoice PDF"
+ *             field (custbody_fin_invoice_pdf, a Document field) to it.
+ * With neither set up, nothing is attempted (ok false, via '').
  * The name is what the File Cabinet keeps: the invoice's own file name, made unique by its
- * SharePoint id (the RESTlet reuses a file of the same name, so a retry never attaches twice).
- * Returns { ok, bill_id, drive_item_id, file_name } - ok only when a bill exists and the
- * invoice's file is known.
+ * SharePoint id. Returns { ok, via, bill_id, drive_item_id, file_name, folder_id }.
  */
-function netsuiteAttachPlan(bill, driveItemId, fileName) {
+function netsuiteAttachPlan(bill, driveItemId, fileName, setup) {
   var id = bill && bill.id ? String(bill.id) : '';
   var item = String(driveItemId || '').replace(/[^A-Za-z0-9_-]/g, '');
   var base = String(fileName || '').split(/[\\/]/).pop().replace(/[\\/:*?"<>|#%\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').trim();
   var stem = base.replace(/\.pdf$/i, '').trim() || 'invoice';
   var tail = item ? ' (' + item.slice(-10) + ')' : '';
   var name = stem.slice(0, 170 - tail.length).trim() + tail + '.pdf';
-  return { ok: !!(id && item), bill_id: id, drive_item_id: item, file_name: name };
+  var cfg = setup || {};
+  var folder = /^[0-9]+$/.test(String(cfg.pdf_folder_id || '').trim()) ? String(cfg.pdf_folder_id).trim() : '';
+  var via = String(cfg.restlet_url || '').trim() ? 'restlet' : folder ? 'soap' : '';
+  return { ok: !!(id && item && via), via: via, bill_id: id, drive_item_id: item, file_name: name, folder_id: folder };
 }
 
 /**
- * The invoice_events row for the attach: outcome attached / failed, from the RESTlet's reply
- * (or the error the step left). Same shape as the bill's own event (FIN-NSB data-tables-4).
+ * The invoice_events row for the attach: outcome attached / failed. reply is what FIN-NSB stored:
+ * the RESTlet's reply (or the error its step left), or for the SOAP route
+ * { via: 'soap', file: <add File reply>, update: <update VendorBill reply>, error: <a step's error> }.
+ * Same shape as the bill's own event (FIN-NSB data-tables-4).
  */
 function netsuiteAttachEvent(reply, billEvent, attach, now) {
   var r = reply;
   if (typeof r === 'string') { try { r = JSON.parse(r); } catch (e) { r = { ok: false, error: r.slice(0, 200) }; } }
-  var want = NETSUITE_RESTLET_VERSION.split('.')[0];
-  var ok = !!(r && r.ok === true && String(r.version || '').split('.')[0] === want);
-  var why = !r ? 'The RESTlet did not reply'
-    : r.ok !== true ? String(r.error || netsuiteErrorText(r) || 'The RESTlet refused').slice(0, 300)
-    : !ok ? 'The RESTlet is version ' + (r.version || 'unknown') + '; this build needs ' + want + '.x' : '';
+  var a = attach || {};
+  var ok, why, detail;
+  if (r && r.via === 'soap') {
+    var good = function (x) { return !!(x && String(x.isSuccess) === 'true'); };
+    var fileId = good(r.file) && r.file.record ? String(r.file.record.internalId || '') : '';
+    ok = !!(fileId && good(r.update));
+    // A refused SOAP call can come back as a step success: { response: { body: { writeResponse:
+    // { status: { statusDetail: [{ code, message }] } } } }, message: 'isSuccess false' }.
+    var said = function (x) {
+      if (!x) { return ''; }
+      var body = x.response && x.response.body;
+      var wr = body && (body.writeResponse || body.addResponse || body.updateResponse);
+      var st = wr && (wr.status || (wr.writeResponse && wr.writeResponse.status));
+      var det = st && st.statusDetail;
+      det = Array.isArray(det) ? det : det ? [det] : [];
+      var ns = det.map(function (d) { return d && (d.message || d.code); }).filter(Boolean).join(' ');
+      return String(ns || x.message || (body && body.message) || netsuiteErrorText(x) || '');
+    };
+    why = ok ? '' : !fileId ? 'NetSuite did not take the PDF into the File Cabinet: ' + (said(r.error) || said(r.file) || 'no reply')
+      : 'The PDF is in the File Cabinet (file ' + fileId + ') but the bill\'s Invoice PDF field was not set: ' + (said(r.error) || said(r.update) || 'no reply');
+    detail = ok ? 'PDF linked on bill ' + a.bill_id + ' as ' + a.file_name + ' (file ' + fileId + ', Invoice PDF field)' : why.slice(0, 300);
+  } else {
+    var want = NETSUITE_RESTLET_VERSION.split('.')[0];
+    ok = !!(r && r.ok === true && String(r.version || '').split('.')[0] === want);
+    why = !r ? 'The RESTlet did not reply'
+      : r.ok !== true ? String(r.error || netsuiteErrorText(r) || 'The RESTlet refused').slice(0, 300)
+      : !ok ? 'The RESTlet is version ' + (r.version || 'unknown') + '; this build needs ' + want + '.x' : '';
+    detail = ok ? 'PDF attached to bill ' + a.bill_id + ' as ' + a.file_name + ' (file ' + r.file_id + ')' : why;
+  }
   var e = billEvent || {};
-  return { at: now || new Date().toISOString(), drive_item_id: e.drive_item_id || (attach && attach.drive_item_id) || '', file_name: e.file_name || '',
+  return { at: now || new Date().toISOString(), drive_item_id: e.drive_item_id || a.drive_item_id || '', file_name: e.file_name || '',
     action: 'netsuite_attach', by: e.by || 'on approval', role: e.role || 'system', outcome: ok ? 'attached' : 'failed',
-    detail: ok ? 'PDF attached to bill ' + (attach && attach.bill_id) + ' as ' + (attach && attach.file_name) + ' (file ' + r.file_id + ')' : why };
+    detail: detail };
 }
 
 /**
@@ -5105,6 +5138,43 @@ function readPolicyVersions(rows, head, settings) {
 }
 
 /**
+ * The review roles, as declared in helix.config.ts (roles) and assigned on the Helix project's
+ * Access Control tab (2026-12-11). Helix role id -> the policy's own name for it.
+ *   ap_user      AP user: corrects, saves, uploads; approves only when nothing holds the invoice
+ *   manager      Manager: also rejects, and approves past a finding with a reason, up to the limit
+ *   rules_editor Rules editor: changes the Fields and Rules pages (no invoice decisions alone)
+ *   admin        Admin: everything, including the approval policy
+ */
+var HELIX_ROLES = { admin: 'admin', manager: 'approver', ap_user: 'reviewer', rules_editor: 'rules_editor' };
+
+/**
+ * The policy in force, with who holds which role taken from the signed request (the roles Helix
+ * gave the signed-in user, ctx.identity.user.roles) instead of the policy's own lists. Only the
+ * asker is known this way, so the lists hold just them: every check that asks "is this person an
+ * admin / manager / AP user / rules editor" reads the Helix roles. A request without a roles list
+ * (a scheduled run, or an older app) keeps the policy's lists. An empty list means no role: every
+ * decision is refused (fail closed). The policy's saved lists stay in stored_policy, untouched.
+ */
+function withHelixRoles(state, user, roles) {
+  if (!Array.isArray(roles) || !state || !state.policy) { return state; }
+  var u = String(user === null || user === undefined ? '' : user).trim();
+  var held = roles.map(function (r) { return String(r); }).filter(function (r) { return HELIX_ROLES.hasOwnProperty(r); });
+  var one = function (id) { return u && held.indexOf(id) !== -1 ? [u] : []; };
+  var p = JSON.parse(JSON.stringify(state.policy));
+  p.admins = one('admin');
+  p.approvers = one('manager');
+  p.reviewers = one('ap_user');
+  p.rules_editors = one('rules_editor');
+  var out = {};
+  Object.keys(state).forEach(function (k) { out[k] = state[k]; });
+  out.policy = p;
+  out.stored_policy = state.policy;
+  out.roles_from = 'helix';
+  out.helix_roles = held;
+  return out;
+}
+
+/**
  * Whether this person may save this policy, and what to write if so.
  *   a: { state (the policy in force, as read), user, proposed, expect_version, note, now }
  * Returns { ok: false, code, message } or { ok: true, row, head, changes }. Only an admin may
@@ -5127,11 +5197,36 @@ function planPolicySave(a) {
   } else if (!glass) {
     return no('BROKEN', 'The approval policy failed its check (' + state.problem + ') Only an admin named in the project settings can save it again.');
   }
-  var c = cleanPolicy(a.proposed);
+  // With roles from Helix (withHelixRoles), who holds a role is set on the Helix project's Access
+  // Control tab, not on this page. The saved lists become a snapshot of Helix at the time of the
+  // save (a.roster, user id -> Helix role ids, which the app reads from Helix and signs), so names
+  // and rejection owners are checked against who really holds a role; without a roster the lists
+  // stay as they were. Only the rest of the policy (two approvers above, names, owners) is edited.
+  var stored = state.roles_from === 'helix' ? (state.stored_policy || {}) : null;
+  var proposed = a.proposed;
+  if (stored) {
+    var src = typeof proposed === 'string' ? (function () { try { return JSON.parse(proposed); } catch (e) { return null; } })() : proposed;
+    if (src && typeof src === 'object' && !Array.isArray(src)) {
+      proposed = JSON.parse(JSON.stringify(src));
+      var roster = a.roster && typeof a.roster === 'object' && !Array.isArray(a.roster) ? a.roster : null;
+      var lists = { admins: 'admin', approvers: 'manager', reviewers: 'ap_user', rules_editors: 'rules_editor' };
+      Object.keys(lists).forEach(function (k) {
+        if (roster) {
+          proposed[k] = Object.keys(roster).sort().filter(function (id) {
+            return Array.isArray(roster[id]) && roster[id].indexOf(lists[k]) !== -1;
+          });
+        } else if (stored[k] !== undefined) { proposed[k] = stored[k]; } else { delete proposed[k]; }
+      });
+    }
+  }
+  var c = cleanPolicy(proposed);
   if (c.error) { return no('BAD_POLICY', c.error); }
   var p = c.policy;
-  if (!p.admins.length) { return no('NO_ADMIN', 'Keep at least one admin.'); }
-  if (!glass && p.admins.indexOf(user) === -1) { return no('OWN_ADMIN', 'You cannot take away your own admin role. Ask another admin.'); }
+  if (!stored) {
+    if (!p.admins.length) { return no('NO_ADMIN', 'Keep at least one admin.'); }
+    if (!glass && p.admins.indexOf(user) === -1) { return no('OWN_ADMIN', 'You cannot take away your own admin role. Ask another admin.'); }
+  }
+  current = stored && stored.admins ? stored : current;
   var json = JSON.stringify(p);
   if (json.length > POLICY_MAX_CHARS) { return no('TOO_LONG', 'The policy is too long to keep in one row. Remove some names or people.'); }
   if (state.ok && state.source === 'table' && current && JSON.stringify(current) === json) { return no('UNCHANGED', 'Nothing changed.'); }
@@ -5151,7 +5246,9 @@ function policyView(state, user, limits) {
   var glass = (state.settings_admins || []).indexOf(u) !== -1;
   var rulesEditor = role === 'admin' || glass || !!(p && (p.rules_editors || []).indexOf(u) !== -1);
   return {
-    ok: state.ok, source: state.source, version: state.version, problem: state.problem || '', policy: p,
+    ok: state.ok, source: state.source, version: state.version, problem: state.problem || '',
+    policy: state.roles_from === 'helix' ? (state.stored_policy || p) : p,
+    roles_from: state.roles_from === 'helix' ? 'helix' : 'policy', helix_roles: state.helix_roles || [],
     saved_by: state.saved_by || '', saved_at: state.saved_at || '', history: state.history || [],
     settings_admins: state.settings_admins || [], limits: limits || {},
     you: { id: u, role: role, settings_admin: glass, can_edit: glass || (state.ok && role === 'admin'),
@@ -6280,7 +6377,7 @@ module.exports = {
   REREAD_OPEN_STATES, replaceFromReread, rereadReplacePlan,
   RULE_SOFTENABLE, cleanRules, settingsRules, limitsWithRules, applyWarnOnly, rulesChanges,
   sha256Hex, policyFingerprint, cleanPolicy, policyChanges, readPolicyVersions, planPolicySave, policyView, POLICY_MAX_CHARS,
-  ROLE_RANK, PAYMENT_FIELDS, BANK_HOLDS, AMOUNT_HOLDS, OVERRIDE_REASON_MIN, readApprovalPolicy, roleOf,
+  HELIX_ROLES, withHelixRoles, ROLE_RANK, PAYMENT_FIELDS, BANK_HOLDS, AMOUNT_HOLDS, OVERRIDE_REASON_MIN, readApprovalPolicy, roleOf,
   touchedPayment, standingApprovals, approvalsNeeded, bankVerifiedBy, decisionGate, ON_FILE_HOLDS, gateFindings,
   npiCheckDigit, npiValid, UNMARKED, tokenise, normaliseWord, ocrConfidence, DEFAULT_FLOOR,
   readFloor, npiBearing, detectMultipleDocuments, MONEY_TOLERANCE, classifyVariance,

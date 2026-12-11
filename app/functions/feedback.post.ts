@@ -1,6 +1,10 @@
 import { defineFunction } from "@trayai/helix-sdk";
 import { z } from "zod";
 import { AREAS, MAX_TEXT, makeFeedback, saveFeedback } from "../lib/feedback";
+import { APP_USERS } from "./_shared/access";
+
+/** Only people holding one of the app's Helix roles (functions/_shared/access.ts). */
+export const access = APP_USERS;
 
 // A reviewer's suggestion for the app, typed into the form. Kept in the project's file storage.
 export const input = z.object({

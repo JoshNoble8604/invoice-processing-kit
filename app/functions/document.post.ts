@@ -1,5 +1,9 @@
 import { defineFunction } from "@trayai/helix-sdk";
 import { z } from "zod";
+import { APP_USERS } from "./_shared/access";
+
+/** Only people holding one of the app's Helix roles (functions/_shared/access.ts). */
+export const access = APP_USERS;
 
 // The invoice PDF, for the viewer beside the fields. Read from SharePoint by item id, so it
 // is found wherever the pipeline filed it (WIP, Processed or Exceptions). It is the file as

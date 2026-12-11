@@ -18,7 +18,19 @@ export type PolicyView = {
   ok: boolean; source: "table" | "settings"; version: number; problem: string; policy: PolicyDoc | null;
   saved_by: string; saved_at: string; history: HistoryEntry[]; settings_admins: string[]; limits: Record<string, number>;
   you: { id: string; role: string; settings_admin: boolean; can_edit: boolean; rules_editor?: boolean };
+  /** "helix": who holds which role is set on the Helix project's Access Control tab (2026-12-11). */
+  roles_from?: "helix" | "policy"; helix_roles?: string[];
 };
+type Member = { id: string; name: string; roles?: string[] };
+
+/** People as Helix has them: everyone holding one of the app's roles. */
+function peopleFromHelix(members: Member[]): Person[] {
+  return members.filter((m) => (m.roles ?? []).length).map((m) => {
+    const r = m.roles ?? [];
+    const role: Role = r.includes("admin") ? "admin" : r.includes("manager") ? "approver" : r.includes("ap_user") ? "reviewer" : "";
+    return { id: m.id, name: m.name, role, rules: role === "admin" || r.includes("rules_editor") };
+  });
+}
 type Person = { id: string; name: string; role: Role; rules: boolean };
 
 /** What each role is called in the app. The stored names (reviewer, approver) are FIN-API's. */
@@ -69,13 +81,15 @@ export default function Policy({ invoices, limitsInForce, onBack, onChanged }: {
   const [add, setAdd] = useState<Person>({ id: "", name: "", role: "reviewer", rules: false });
   const [saving, setSaving] = useState(false);
   // People with access to this app in Helix Access Control, offered by name when adding someone.
-  const [members, setMembers] = useState<Array<{ id: string; name: string }>>([]);
+  const [members, setMembers] = useState<Member[]>([]);
+  const [membersRead, setMembersRead] = useState(false);
   const [membersNote, setMembersNote] = useState("");
   useEffect(() => {
-    void getJson<{ ok: boolean; message: string; all_workspace_members: boolean; members: Array<{ id: string; name: string }> }>("/members")
+    void getJson<{ ok: boolean; message: string; all_workspace_members: boolean; members: Member[] }>("/members")
       .then((r) => {
         if (!r.ok) { setMembersNote(`The access list could not be read (${r.message}); add people by user id.`); return; }
         setMembers(r.members);
+        setMembersRead(true);
         if (r.all_workspace_members) setMembersNote("Everyone in the Tray workspace can also open the app; only people added by name in Access Control are listed here.");
       })
       .catch((e) => setMembersNote(`The access list could not be read (${(e as Error).message}); add people by user id.`));
@@ -96,6 +110,9 @@ export default function Policy({ invoices, limitsInForce, onBack, onChanged }: {
     setError(r.message);
   }
   useEffect(() => { void refresh(); }, []);
+  // Roles from Helix: the people are Helix's role holders, whatever the policy's saved lists say.
+  const helix = view?.roles_from === "helix";
+  useEffect(() => { if (helix && membersRead) setPeople(peopleFromHelix(members)); }, [helix, membersRead, members, view]);
 
   // People seen deciding invoices, to add without copying ids from elsewhere.
   const seen = useMemo(() => {
@@ -108,6 +125,8 @@ export default function Policy({ invoices, limitsInForce, onBack, onChanged }: {
   const nameOf = (id: string) => people.find((p) => p.id === id)?.name || view?.policy?.names?.[id] || "";
   const label = (id: string) => (nameOf(id) ? `${nameOf(id)} (${id.slice(0, 8)}…)` : id) + (id === view?.you.id ? " (you)" : "");
   const editable = !!view?.you.can_edit;
+  // Who holds a role is changed in Helix, not here.
+  const editPeople = editable && !helix;
   const draft: PolicyDoc = {
     admins: people.filter((p) => p.role === "admin").map((p) => p.id),
     approvers: people.filter((p) => p.role === "approver").map((p) => p.id),
@@ -121,9 +140,9 @@ export default function Policy({ invoices, limitsInForce, onBack, onChanged }: {
       return !!p && (p.role === "admin" || (p.role === "approver" && reasonOf(code).owner_role === "approver"));
     })),
   };
-  const roleless = people.some((p) => !p.role && !p.rules);
-  const noAdmin = draft.admins.length === 0;
-  const dropsSelf = !!view && !view.you.settings_admin && !draft.admins.includes(view.you.id);
+  const roleless = !helix && people.some((p) => !p.role && !p.rules);
+  const noAdmin = !helix && draft.admins.length === 0;
+  const dropsSelf = !helix && !!view && !view.you.settings_admin && !draft.admins.includes(view.you.id);
 
   function addPerson() {
     const id = add.id.trim();
@@ -192,29 +211,35 @@ export default function Policy({ invoices, limitsInForce, onBack, onChanged }: {
               <tbody>
                 {people.map((p, i) => (
                   <tr key={p.id}>
-                    <td>{editable
+                    <td>{editPeople
                       ? <input aria-label={`Name for ${p.id}`} value={p.name} maxLength={80} placeholder="Name"
                           onChange={(e) => setPeople((l) => l.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)))} />
                       : p.name || <span className="muted">—</span>}</td>
                     <td><code title={p.id}>{p.id.slice(0, 8)}…</code>{p.id === view.you.id && <span className="muted"> (you)</span>}</td>
-                    <td>{editable
+                    <td>{editPeople
                       ? <select aria-label={`Role for ${p.id}`} value={p.role}
                           onChange={(e) => setPeople((l) => l.map((x, j) => (j === i ? { ...x, role: e.target.value as Role } : x)))}>
                           <option value="admin">Admin</option><option value="approver">Manager</option><option value="reviewer">AP user</option><option value="">No invoice role</option>
                         </select>
                       : ROLE_NAME[p.role]}</td>
-                    <td>{p.role === "admin" ? <span className="muted">Yes (admin)</span> : editable
+                    <td>{p.role === "admin" ? <span className="muted">Yes (admin)</span> : editPeople
                       ? <label className="check-line"><input type="checkbox" checked={p.rules} aria-label={`${p.id} may change fields and rules`}
                           onChange={(e) => setPeople((l) => l.map((x, j) => (j === i ? { ...x, rules: e.target.checked } : x)))} /> Rules editor</label>
                       : p.rules ? "Rules editor" : <span className="muted">—</span>}</td>
-                    <td className="row-action">{editable && <button className="ghost small" onClick={() => setPeople((l) => l.filter((_, j) => j !== i))}>Remove</button>}</td>
+                    <td className="row-action">{editPeople && <button className="ghost small" onClick={() => setPeople((l) => l.filter((_, j) => j !== i))}>Remove</button>}</td>
                   </tr>
                 ))}
-                {!people.length && <tr><td colSpan={5} className="muted">Nobody is listed.</td></tr>}
+                {!people.length && <tr><td colSpan={5} className="muted">{helix ? (membersRead ? "Nobody holds a role yet." : membersNote || "Reading who holds a role…") : "Nobody is listed."}</td></tr>}
               </tbody>
             </table>
 
-            {editable && (
+            {helix && (
+              <p className="small">
+                Roles are given on this app's <strong>Access Control</strong> tab in Helix: AP user, Manager, Rules editor or Admin.
+                Someone with no role can't use the app. A change applies on their next request, with no redeploy.
+              </p>
+            )}
+            {editPeople && (
               <div className="add-person">
                 {members.some((m) => !people.some((p) => p.id === m.id)) && (
                   <select aria-label="Someone with access to this app" value=""
@@ -237,7 +262,7 @@ export default function Policy({ invoices, limitsInForce, onBack, onChanged }: {
             )}
             <p className="muted small">
               Your user id is <code>{view.you.id || "unknown"}</code>{view.you.id && <> <button className="link" onClick={() => void navigator.clipboard?.writeText(view.you.id)}>copy</button></>}.
-              Someone who is not listed can send theirs to an admin from this page.
+              {helix ? "Someone without a role can send theirs to an admin, who gives them one in Helix." : "Someone who is not listed can send theirs to an admin from this page."}
               {membersNote && <> {membersNote}</>}
             </p>
             <ul className="muted small role-list">{ROLE_TEXT.map(([r, t]) => <li key={r}><strong>{r}:</strong> {t}</li>)}</ul>
@@ -245,10 +270,12 @@ export default function Policy({ invoices, limitsInForce, onBack, onChanged }: {
 
           <section className="panel">
             <h2>Rules</h2>
-            <label className="check-line">
-              <input type="checkbox" checked={anyone} disabled={!editable} onChange={(e) => setAnyone(e.target.checked)} />
-              <span>Anyone signed in to the app is an AP user (otherwise only the people listed)</span>
-            </label>
+            {!helix && (
+              <label className="check-line">
+                <input type="checkbox" checked={anyone} disabled={!editable} onChange={(e) => setAnyone(e.target.checked)} />
+                <span>Anyone signed in to the app is an AP user (otherwise only the people listed)</span>
+              </label>
+            )}
             <label className="field-line">
               <span>Two approvals, one of them an admin's, above</span>
               <input type="number" min={1} max={1000} step={1} value={two} disabled={!editable}

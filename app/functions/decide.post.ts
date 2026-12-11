@@ -2,6 +2,10 @@ import { defineFunction } from "@trayai/helix-sdk";
 import { z } from "zod";
 import { callFinApi } from "../lib/finapi";
 import { REJECT_CODES } from "../lib/rejections";
+import { APP_USERS } from "./_shared/access";
+
+/** Only people holding one of the app's Helix roles (functions/_shared/access.ts). */
+export const access = APP_USERS;
 
 // A reviewer's decision, recorded against the extraction row in Tray and acted on there:
 // approve files the PDF to Processed, reject to Exceptions. Corrections travel as

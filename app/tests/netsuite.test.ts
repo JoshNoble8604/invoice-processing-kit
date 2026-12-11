@@ -439,12 +439,20 @@ describe("NetSuite file content (FIN-NSIN, RESTlet or SOAP)", () => {
   });
 });
 
-describe("Attaching the invoice PDF to its bill (FIN-NSB, RESTlet)", () => {
-  it("plans an attach only when a bill exists and the invoice's file is known", () => {
-    const p = v.netsuiteAttachPlan({ id: "4412" }, "01VOMRFFNHRIKJGYNIMJCJX747OJUPUQU6", "Acme INV-77.pdf");
-    expect(p).toEqual({ ok: true, bill_id: "4412", drive_item_id: "01VOMRFFNHRIKJGYNIMJCJX747OJUPUQU6", file_name: "Acme INV-77 (47OJUPUQU6).pdf" });
-    expect(v.netsuiteAttachPlan({ error: "x" }, "01ABC", "a.pdf").ok).toBe(false);
-    expect(v.netsuiteAttachPlan({ id: "1" }, "", "a.pdf").ok).toBe(false);
+describe("Putting the invoice PDF on its bill (FIN-NSB: RESTlet, or SOAP without one)", () => {
+  const soap = { pdf_folder_id: "644" };
+  it("plans an attach only when a bill exists, the invoice's file is known, and a route is set up", () => {
+    const p = v.netsuiteAttachPlan({ id: "4412" }, "01VOMRFFNHRIKJGYNIMJCJX747OJUPUQU6", "Acme INV-77.pdf", soap);
+    expect(p).toEqual({ ok: true, via: "soap", bill_id: "4412", drive_item_id: "01VOMRFFNHRIKJGYNIMJCJX747OJUPUQU6", file_name: "Acme INV-77 (47OJUPUQU6).pdf", folder_id: "644" });
+    expect(v.netsuiteAttachPlan({ error: "x" }, "01ABC", "a.pdf", soap).ok).toBe(false);
+    expect(v.netsuiteAttachPlan({ id: "1" }, "", "a.pdf", soap).ok).toBe(false);
+  });
+  it("prefers the RESTlet when it is set up, and does nothing with neither", () => {
+    expect(v.netsuiteAttachPlan({ id: "1" }, "01X", "a.pdf", { restlet_url: "https://x/restlet", pdf_folder_id: "644" }).via).toBe("restlet");
+    const none = v.netsuiteAttachPlan({ id: "1" }, "01X", "a.pdf", { restlet_url: "", pdf_folder_id: "" });
+    expect(none).toMatchObject({ ok: false, via: "" });
+    expect(v.netsuiteAttachPlan({ id: "1" }, "01X", "a.pdf", { pdf_folder_id: "Invoice PDFs" }).ok).toBe(false);
+    expect(v.netsuiteAttachPlan({ id: "1" }, "01X", "a.pdf").ok).toBe(false);
   });
   it("names the file safely, and within NetSuite's length", () => {
     const p = v.netsuiteAttachPlan({ id: "1" }, "01X", 'a/b\\c:"d"*?.PDF');
@@ -464,5 +472,22 @@ describe("Attaching the invoice PDF to its bill (FIN-NSB, RESTlet)", () => {
     expect(v.netsuiteAttachEvent({ ok: true, version: "2.0.0", file_id: "1" }, ev, at).outcome).toBe("failed");
     expect(v.netsuiteAttachEvent(null, ev, at).detail).toMatch(/did not reply/);
     expect(v.netsuiteAttachEvent({ response: { body: { title: "Forbidden" } } }, ev, at).detail).toMatch(/Forbidden/);
+  });
+  it("records the SOAP route: linked, or which half failed", () => {
+    const file = { isSuccess: "true", record: { internalId: "2936", recordType: "file" } };
+    const update = { isSuccess: "true", record: { internalId: "4412", recordType: "vendorBill" } };
+    const e = v.netsuiteAttachEvent({ via: "soap", file, update }, ev, at);
+    expect(e.outcome).toBe("attached");
+    expect(e.detail).toMatch(/bill 4412 .*file 2936, Invoice PDF field/);
+    const noFile = v.netsuiteAttachEvent({ via: "soap", error: { message: "A file with the same name already exists" } }, ev, at);
+    expect(noFile.outcome).toBe("failed");
+    expect(noFile.detail).toMatch(/File Cabinet: A file with the same name/);
+    const noField = v.netsuiteAttachEvent({ via: "soap", file, error: { message: "Invalid custbody_fin_invoice_pdf" } }, ev, at);
+    expect(noField).toMatchObject({ outcome: "failed" });
+    expect(noField.detail).toMatch(/file 2936\) but .*Invalid custbody/);
+    expect(v.netsuiteAttachEvent({ via: "soap", file: { message: "soapenv:Server.userException" } }, ev, at).outcome).toBe("failed");
+    const refused = { response: { body: { writeResponse: { status: { attributes: { isSuccess: "false" },
+      statusDetail: [{ code: "INVALID_KEY_OR_REF", message: "Invalid folder reference key 999." }] } } } }, message: "isSuccess false" };
+    expect(v.netsuiteAttachEvent({ via: "soap", file: refused }, ev, at).detail).toMatch(/Invalid folder reference key 999/);
   });
 });

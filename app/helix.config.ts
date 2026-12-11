@@ -34,6 +34,15 @@ export default defineConfig({
   },
   // Server-only config, read via ctx.config. The same values as the Tray project's
   // Configuration data.
+  // The app's roles (role id -> name on the Helix project's Access Control tab). Give each person
+  // one there after the first deploy; someone with no role can't use the app. Keep these ids: the
+  // app and the Tray project both use them (functions/_shared/access.ts, withHelixRoles).
+  roles: {
+    ap_user: "AP user",
+    manager: "Manager",
+    rules_editor: "Rules editor",
+    admin: "Admin",
+  },
   config: {
     driveId: "<sharepoint_drive_id>",
     // The Invoice Archive folder (archive_folder_id): opening an archived invoice reads its file here.

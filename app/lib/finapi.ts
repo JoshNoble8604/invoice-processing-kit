@@ -8,14 +8,14 @@
 // a Tray authentication (HTTP Bearer Token) under the alias `finapi`, added per request.
 // Nothing in this repository, its config or its logs holds the value.
 
-import { sessionUser, signRequest, signingKey } from "./signing";
+import { sessionRoles, sessionUser, signRequest, signingKey } from "./signing";
 
 export type BrokerResult = { status: number; body?: unknown };
 
 export type FinApiContext = {
   config?: Record<string, unknown>;
   kv(): { getItem(k: string): Promise<unknown>; setItem(k: string, v: unknown): Promise<void> };
-  identity?: { user?: { id?: string } } | null;
+  identity?: { user?: { id?: string; roles?: string[] } } | null;
   http: { authed(alias: string): { post(url: string, opts: Record<string, unknown>): Promise<BrokerResult> } };
 };
 
@@ -26,12 +26,19 @@ export const WHO_FIELDS = ["user", "decided_by", "checked_by"] as const;
 
 /**
  * The request as FIN-API receives it: signed, with every field naming who acts set from the
- * signed-in session. Without a session (a scheduled run) the caller's own value stays.
+ * signed-in session, and the roles Helix gave that person on this app (helix.config.ts `roles`,
+ * assigned on the project's Access Control tab), which FIN-API uses instead of the approval
+ * policy's own lists. Without a session (a scheduled run) the caller's own values stay and no
+ * roles are sent.
  */
 export async function signedBody(ctx: FinApiContext, body: Record<string, unknown>, now = Date.now()) {
   const who = sessionUser(ctx);
   const request: Record<string, unknown> = { ...body };
-  if (who) for (const f of WHO_FIELDS) if (f in request) request[f] = who;
+  delete request.roles;
+  if (who) {
+    for (const f of WHO_FIELDS) if (f in request) request[f] = who;
+    request.roles = sessionRoles(ctx);
+  }
   return signRequest(await signingKey(ctx.kv()), request, now);
 }
 

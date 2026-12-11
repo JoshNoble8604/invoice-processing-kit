@@ -169,3 +169,52 @@ describe("who handles rejections (policy.reject_owners)", async () => {
     expect(v.policyChanges(base, { ...base, reject_owners: { math: "mg" } })).toContain('"Does not add up" rejections go to mg');
   });
 });
+
+describe("roles from Helix (2026-12-11)", () => {
+  const base = () => v.readPolicyVersions([], null, JSON.stringify({ admins: ["glass"], approvers: ["old-mgr"], reviewers: "*", two_approvers_above: 10 }));
+  it("takes who holds which role from the signed request, not the policy's lists", () => {
+    const s = v.withHelixRoles(base(), "u1", ["manager", "rules_editor"]);
+    expect(s.roles_from).toBe("helix");
+    expect(s.policy).toMatchObject({ admins: [], approvers: ["u1"], reviewers: [], rules_editors: ["u1"] });
+    const p = v.readApprovalPolicy(JSON.stringify(s.policy));
+    expect(v.roleOf(p, "u1")).toBe("approver");
+    expect(v.roleOf(p, "old-mgr")).toBe(null);
+    expect(s.stored_policy.approvers).toEqual(["old-mgr"]);
+  });
+  it("maps each Helix role, admin highest, and ignores unknown roles", () => {
+    const role = (roles: string[]) => v.roleOf(v.readApprovalPolicy(JSON.stringify(v.withHelixRoles(base(), "u1", roles).policy)), "u1");
+    expect(role(["ap_user"])).toBe("reviewer");
+    expect(role(["ap_user", "admin"])).toBe("admin");
+    expect(role(["owner", "Admin"])).toBe(null);
+  });
+  it("refuses everything to a user with no role (fail closed); keeps the lists with no roles list", () => {
+    const none = v.withHelixRoles(base(), "u1", []);
+    expect(v.roleOf(v.readApprovalPolicy(JSON.stringify(none.policy)), "u1")).toBe(null);
+    expect(v.withHelixRoles(base(), "u1", undefined)).toEqual(base());
+    const broken = { ok: false, policy: null, problem: "x" };
+    expect(v.withHelixRoles(broken, "u1", ["admin"])).toBe(broken);
+  });
+  it("shows the saved policy and the person's Helix role on the policy page", () => {
+    const view = v.policyView(v.withHelixRoles(base(), "u1", ["admin"]), "u1", {});
+    expect(view).toMatchObject({ roles_from: "helix", helix_roles: ["admin"], you: { role: "admin", can_edit: true, rules_editor: true } });
+    expect(view.policy.approvers).toEqual(["old-mgr"]);
+    expect(v.policyView(v.withHelixRoles(base(), "u2", []), "u2", {}).you).toMatchObject({ role: "", can_edit: false });
+  });
+  it("saves with the lists taken from Helix's roster: any Helix admin may save, the page cannot change who holds a role", () => {
+    const s = v.withHelixRoles(base(), "u1", ["admin"]);
+    const roster = { u1: ["admin"], u2: ["manager"], u3: ["ap_user", "rules_editor"] };
+    const plan = v.planPolicySave({ state: s, user: "u1", expect_version: 0, now: at(1), roster,
+      proposed: { admins: ["intruder"], approvers: [], reviewers: "*", two_approvers_above: 25, names: { u2: "Bo", intruder: "X" }, reject_owners: { po_mismatch: "u2" } } });
+    expect(plan, JSON.stringify(plan)).toMatchObject({ ok: true });
+    const saved = JSON.parse(plan.row.policy_json);
+    expect(saved).toMatchObject({ admins: ["u1"], approvers: ["u2"], reviewers: ["u3"], rules_editors: ["u3"], two_approvers_above: 25, names: { u2: "Bo" } });
+    expect(v.planPolicySave({ state: v.withHelixRoles(base(), "u2", ["manager"]), user: "u2", expect_version: 0, roster, proposed: { two_approvers_above: 5 } }))
+      .toMatchObject({ ok: false, code: "NOT_ADMIN" });
+  });
+  it("checks rejection owners against Helix's role holders", () => {
+    const s = v.withHelixRoles(base(), "u1", ["admin"]);
+    const plan = v.planPolicySave({ state: s, user: "u1", expect_version: 0, roster: { u1: ["admin"], u4: ["ap_user"] },
+      proposed: { two_approvers_above: 10, reject_owners: { po_mismatch: "u4" } } });
+    expect(plan).toMatchObject({ ok: false, code: "BAD_POLICY" });
+  });
+});

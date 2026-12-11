@@ -1,6 +1,10 @@
 import { defineFunction } from "@trayai/helix-sdk";
 import { z } from "zod";
 import { callFinApi } from "../lib/finapi";
+import { APP_USERS } from "./_shared/access";
+
+/** Only people holding one of the app's Helix roles (functions/_shared/access.ts). */
+export const access = APP_USERS;
 
 // "Read it again": FIN-API checks the person has an invoice role and starts FIN-REREAD-ONE, which
 // reads the invoice again from the page words saved when it was first read (no new OCR) and

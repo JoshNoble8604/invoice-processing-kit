@@ -1,6 +1,10 @@
 import { defineFunction } from "@trayai/helix-sdk";
 import { z } from "zod";
 import { callFinApi } from "../lib/finapi";
+import { APP_USERS } from "./_shared/access";
+
+/** Only people holding one of the app's Helix roles (functions/_shared/access.ts). */
+export const access = APP_USERS;
 
 // Ask Tray again for the NetSuite vendor bill of an approved invoice, after NetSuite refused it
 // when the invoice was approved (the PO's goods not received yet, say). FIN-NSB makes a bill

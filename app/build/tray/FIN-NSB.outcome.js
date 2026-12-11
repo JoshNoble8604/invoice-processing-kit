@@ -81,18 +81,25 @@ function netsuiteBillOutcome(plan, before, after, post, now, row) {
 }
 
 /**
- * FIN-NSB: attach the invoice PDF to its vendor bill, through the RESTlet (attach_to_bill).
+ * FIN-NSB: put the invoice PDF on its vendor bill. Two routes (2026-12-11):
+ *   restlet - the RESTlet's attach_to_bill, when $.config.netsuite_restlet_url is set: a real
+ *             attachment (the bill's Communication > Files);
+ *   soap    - otherwise, with no RESTlet at all: the SOAP connector adds the PDF to the File
+ *             Cabinet folder $.config.netsuite_pdf_folder_id and sets the bill's "Invoice PDF"
+ *             field (custbody_fin_invoice_pdf, a Document field) to it.
+ * With neither set up, nothing is attempted (ok false, via '').
  * The name is what the File Cabinet keeps: the invoice's own file name, made unique by its
- * SharePoint id (the RESTlet reuses a file of the same name, so a retry never attaches twice).
- * Returns { ok, bill_id, drive_item_id, file_name } - ok only when a bill exists and the
- * invoice's file is known.
+ * SharePoint id. Returns { ok, via, bill_id, drive_item_id, file_name, folder_id }.
  */
-function netsuiteAttachPlan(bill, driveItemId, fileName) {
+function netsuiteAttachPlan(bill, driveItemId, fileName, setup) {
   var id = bill && bill.id ? String(bill.id) : '';
   var item = String(driveItemId || '').replace(/[^A-Za-z0-9_-]/g, '');
   var base = String(fileName || '').split(/[\\/]/).pop().replace(/[\\/:*?"<>|#%\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').trim();
   var stem = base.replace(/\.pdf$/i, '').trim() || 'invoice';
   var tail = item ? ' (' + item.slice(-10) + ')' : '';
   var name = stem.slice(0, 170 - tail.length).trim() + tail + '.pdf';
-  return { ok: !!(id && item), bill_id: id, drive_item_id: item, file_name: name };
+  var cfg = setup || {};
+  var folder = /^[0-9]+$/.test(String(cfg.pdf_folder_id || '').trim()) ? String(cfg.pdf_folder_id).trim() : '';
+  var via = String(cfg.restlet_url || '').trim() ? 'restlet' : folder ? 'soap' : '';
+  return { ok: !!(id && item && via), via: via, bill_id: id, drive_item_id: item, file_name: name, folder_id: folder };
 }

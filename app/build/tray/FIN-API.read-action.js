@@ -10,7 +10,7 @@
  * already happened twice in this build and both times was found by accident. Change
  * the rule in lib/validation.js, run the tests, regenerate, paste.
  *
- * Included: DEFAULT_FLOOR, readFloor, parseMoney, INVOICE_REQUIRED, INVOICE_FIELDS, ADDRESS_PARTS, DEFAULT_AUTO_APPROVE_LIMITS, readApprovalLimits, readNumberSetting, NETSUITE_MODES, rereadRequest, SHA256_K, sha256Hex, REJECT_REASONS, rejectReason, POLICY_ID_RE, POLICY_MAX_CHARS, policyFingerprint, cleanPolicy, policyChanges, readPolicyVersions, planPolicySave, policyView, FIELD_SETTINGS_MAX_CHARS, CUSTOM_FIELD_TYPES, CUSTOM_FIELDS_MAX, FIELD_LABEL_MAX, FIELD_GUIDE_MAX, CUSTOM_KEY_RE, FIELD_HIDEABLE, settingText, customFieldKey, builtinFieldLabel, RULE_SOFTENABLE, RULES_MAX_CURRENCIES, OWN_NAMES_MAX, cleanRules, settingsRules, limitsWithRules, rulesChanges, cleanFieldSettings, fieldSettingsChanges, readFieldSettings, fieldSettingsAdmin, planFieldSettingsSave, builtinFieldList, fieldSettingsView, ED25519, base64Bytes, utf8Bytes, SIGNED_REQUEST_WINDOW_MS, FIN_API_CONTRACT, signedRequestMessage, verifySignedRequest
+ * Included: DEFAULT_FLOOR, readFloor, parseMoney, INVOICE_REQUIRED, INVOICE_FIELDS, ADDRESS_PARTS, DEFAULT_AUTO_APPROVE_LIMITS, readApprovalLimits, readNumberSetting, NETSUITE_MODES, rereadRequest, SHA256_K, sha256Hex, REJECT_REASONS, rejectReason, POLICY_ID_RE, POLICY_MAX_CHARS, policyFingerprint, cleanPolicy, policyChanges, readPolicyVersions, HELIX_ROLES, withHelixRoles, planPolicySave, policyView, FIELD_SETTINGS_MAX_CHARS, CUSTOM_FIELD_TYPES, CUSTOM_FIELDS_MAX, FIELD_LABEL_MAX, FIELD_GUIDE_MAX, CUSTOM_KEY_RE, FIELD_HIDEABLE, settingText, customFieldKey, builtinFieldLabel, RULE_SOFTENABLE, RULES_MAX_CURRENCIES, OWN_NAMES_MAX, cleanRules, settingsRules, limitsWithRules, rulesChanges, cleanFieldSettings, fieldSettingsChanges, readFieldSettings, fieldSettingsAdmin, planFieldSettingsSave, builtinFieldList, fieldSettingsView, ED25519, base64Bytes, utf8Bytes, SIGNED_REQUEST_WINDOW_MS, FIN_API_CONTRACT, signedRequestMessage, verifySignedRequest
  * =================================================================== */
 const DEFAULT_FLOOR = 0.85;
 
@@ -412,6 +412,43 @@ function readPolicyVersions(rows, head, settings) {
 }
 
 /**
+ * The review roles, as declared in helix.config.ts (roles) and assigned on the Helix project's
+ * Access Control tab (2026-12-11). Helix role id -> the policy's own name for it.
+ *   ap_user      AP user: corrects, saves, uploads; approves only when nothing holds the invoice
+ *   manager      Manager: also rejects, and approves past a finding with a reason, up to the limit
+ *   rules_editor Rules editor: changes the Fields and Rules pages (no invoice decisions alone)
+ *   admin        Admin: everything, including the approval policy
+ */
+var HELIX_ROLES = { admin: 'admin', manager: 'approver', ap_user: 'reviewer', rules_editor: 'rules_editor' };
+
+/**
+ * The policy in force, with who holds which role taken from the signed request (the roles Helix
+ * gave the signed-in user, ctx.identity.user.roles) instead of the policy's own lists. Only the
+ * asker is known this way, so the lists hold just them: every check that asks "is this person an
+ * admin / manager / AP user / rules editor" reads the Helix roles. A request without a roles list
+ * (a scheduled run, or an older app) keeps the policy's lists. An empty list means no role: every
+ * decision is refused (fail closed). The policy's saved lists stay in stored_policy, untouched.
+ */
+function withHelixRoles(state, user, roles) {
+  if (!Array.isArray(roles) || !state || !state.policy) { return state; }
+  var u = String(user === null || user === undefined ? '' : user).trim();
+  var held = roles.map(function (r) { return String(r); }).filter(function (r) { return HELIX_ROLES.hasOwnProperty(r); });
+  var one = function (id) { return u && held.indexOf(id) !== -1 ? [u] : []; };
+  var p = JSON.parse(JSON.stringify(state.policy));
+  p.admins = one('admin');
+  p.approvers = one('manager');
+  p.reviewers = one('ap_user');
+  p.rules_editors = one('rules_editor');
+  var out = {};
+  Object.keys(state).forEach(function (k) { out[k] = state[k]; });
+  out.policy = p;
+  out.stored_policy = state.policy;
+  out.roles_from = 'helix';
+  out.helix_roles = held;
+  return out;
+}
+
+/**
  * Whether this person may save this policy, and what to write if so.
  *   a: { state (the policy in force, as read), user, proposed, expect_version, note, now }
  * Returns { ok: false, code, message } or { ok: true, row, head, changes }. Only an admin may
@@ -434,11 +471,36 @@ function planPolicySave(a) {
   } else if (!glass) {
     return no('BROKEN', 'The approval policy failed its check (' + state.problem + ') Only an admin named in the project settings can save it again.');
   }
-  var c = cleanPolicy(a.proposed);
+  // With roles from Helix (withHelixRoles), who holds a role is set on the Helix project's Access
+  // Control tab, not on this page. The saved lists become a snapshot of Helix at the time of the
+  // save (a.roster, user id -> Helix role ids, which the app reads from Helix and signs), so names
+  // and rejection owners are checked against who really holds a role; without a roster the lists
+  // stay as they were. Only the rest of the policy (two approvers above, names, owners) is edited.
+  var stored = state.roles_from === 'helix' ? (state.stored_policy || {}) : null;
+  var proposed = a.proposed;
+  if (stored) {
+    var src = typeof proposed === 'string' ? (function () { try { return JSON.parse(proposed); } catch (e) { return null; } })() : proposed;
+    if (src && typeof src === 'object' && !Array.isArray(src)) {
+      proposed = JSON.parse(JSON.stringify(src));
+      var roster = a.roster && typeof a.roster === 'object' && !Array.isArray(a.roster) ? a.roster : null;
+      var lists = { admins: 'admin', approvers: 'manager', reviewers: 'ap_user', rules_editors: 'rules_editor' };
+      Object.keys(lists).forEach(function (k) {
+        if (roster) {
+          proposed[k] = Object.keys(roster).sort().filter(function (id) {
+            return Array.isArray(roster[id]) && roster[id].indexOf(lists[k]) !== -1;
+          });
+        } else if (stored[k] !== undefined) { proposed[k] = stored[k]; } else { delete proposed[k]; }
+      });
+    }
+  }
+  var c = cleanPolicy(proposed);
   if (c.error) { return no('BAD_POLICY', c.error); }
   var p = c.policy;
-  if (!p.admins.length) { return no('NO_ADMIN', 'Keep at least one admin.'); }
-  if (!glass && p.admins.indexOf(user) === -1) { return no('OWN_ADMIN', 'You cannot take away your own admin role. Ask another admin.'); }
+  if (!stored) {
+    if (!p.admins.length) { return no('NO_ADMIN', 'Keep at least one admin.'); }
+    if (!glass && p.admins.indexOf(user) === -1) { return no('OWN_ADMIN', 'You cannot take away your own admin role. Ask another admin.'); }
+  }
+  current = stored && stored.admins ? stored : current;
   var json = JSON.stringify(p);
   if (json.length > POLICY_MAX_CHARS) { return no('TOO_LONG', 'The policy is too long to keep in one row. Remove some names or people.'); }
   if (state.ok && state.source === 'table' && current && JSON.stringify(current) === json) { return no('UNCHANGED', 'Nothing changed.'); }
@@ -458,7 +520,9 @@ function policyView(state, user, limits) {
   var glass = (state.settings_admins || []).indexOf(u) !== -1;
   var rulesEditor = role === 'admin' || glass || !!(p && (p.rules_editors || []).indexOf(u) !== -1);
   return {
-    ok: state.ok, source: state.source, version: state.version, problem: state.problem || '', policy: p,
+    ok: state.ok, source: state.source, version: state.version, problem: state.problem || '',
+    policy: state.roles_from === 'helix' ? (state.stored_policy || p) : p,
+    roles_from: state.roles_from === 'helix' ? 'helix' : 'policy', helix_roles: state.helix_roles || [],
     saved_by: state.saved_by || '', saved_at: state.saved_at || '', history: state.history || [],
     settings_admins: state.settings_admins || [], limits: limits || {},
     you: { id: u, role: role, settings_admin: glass, can_edit: glass || (state.ok && role === 'admin'),
