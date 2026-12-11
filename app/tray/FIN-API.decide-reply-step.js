@@ -4,8 +4,12 @@
  * FIN-API action "decide": builds the 200 reply once the row, file and ledger are written.
  * plan is script-3's result; move is what the move step stored: { ok: true, status } or
  * { ok: false, message }, or nothing when the invoice was not settled and nothing was moved
- * (a saved correction, a bank call-back, or the first of two approvals). bill is what FIN-NSB
- * handed back for an approved invoice ({ bill, message }), or {} when it was not asked.
+ * (a saved correction, a bank call-back, or the first of two approvals).
+ *
+ * The NetSuite bill is made AFTER this reply (2026-12-11): FIN-NSB takes about 35 seconds with the
+ * PDF, and the app's call through the broker gives up at 30, so a reviewer saw "timed out" on an
+ * approval that had worked. The reply says the bill is being made; the invoice shows it once
+ * FIN-NSB has written it to the row. A `bill` input (older layout) is still described if present.
  */
 exports.step = function (input) {
   var p = input.plan || {};
@@ -19,7 +23,7 @@ exports.step = function (input) {
   }
   var b = input.bill && typeof input.bill === 'object' ? input.bill : {};
   if (b.message) { parts.push(b.message); }
-  else if (p.review_state === 'approved' && p.move === true) { parts.push('NetSuite did not answer about the bill'); }
+  else if (p.review_state === 'approved' && moved) { parts.push('the NetSuite bill is being made and shows on the invoice within a minute'); }
   if (p.message) { parts.push(p.message); }
   if (!p.ledger_found) { parts.push('no ledger row to annotate'); }
   (p.warnings || []).forEach(function (w) { parts.push(w); });

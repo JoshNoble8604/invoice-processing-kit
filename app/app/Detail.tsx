@@ -859,8 +859,11 @@ function NetsuitePanel({ ns, inv, onPosted }: { ns: NonNullable<NonNullable<Invo
     setPosting(true); setPostMsg(null);
     try {
       const r = await postJson<{ ok: boolean; message: string }>("/netsuite-bill", { drive_item_id: inv.drive_item_id });
-      setPostMsg({ ok: !!r.ok, text: r.ok ? `Made ${r.message.replace(/^NetSuite bill /, "bill ")}` : (r.message || "NetSuite did not make the bill") });
+      // FIN-API answers at once and makes the bill after replying (it takes longer than the app may wait),
+      // so look again once it has had time to land.
+      setPostMsg({ ok: !!r.ok, text: r.ok ? (r.message || "Making the bill in NetSuite") : (r.message || "NetSuite did not make the bill") });
       await onPosted();
+      if (r.ok) setTimeout(() => void onPosted(), 45_000);
     } catch (e: any) {
       setPostMsg({ ok: false, text: String(e?.message ?? e) });
     } finally { setPosting(false); }

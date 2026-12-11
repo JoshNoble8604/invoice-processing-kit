@@ -226,7 +226,8 @@ describe("FIN-API's decision steps with the controls", async () => {
     const p = { file_name: "a.pdf", review_state: "approved", move: true, target_name: "Processed", ledger_found: true };
     const made = run("FIN-API.decide-reply-step.js", { plan: p, move: { ok: true }, bill: { bill: { id: "9", number: "VENDBILL9" }, message: "NetSuite bill VENDBILL9 (Open)" } });
     expect(made.message).toBe("a.pdf approved; file is in Processed; NetSuite bill VENDBILL9 (Open)");
-    expect(run("FIN-API.decide-reply-step.js", { plan: p, move: { ok: true }, bill: {} }).message).toContain("NetSuite did not answer");
+    expect(run("FIN-API.decide-reply-step.js", { plan: p, move: { ok: true }, bill: {} }).message).toContain("NetSuite bill is being made");
+    expect(run("FIN-API.decide-reply-step.js", { plan: p, move: { ok: false, message: "x" } }).message).not.toContain("NetSuite bill");
     expect(run("FIN-API.decide-reply-step.js", { plan: { ...p, review_state: "rejected", target_name: "Exceptions" }, move: { ok: true } }).message).not.toContain("NetSuite");
   });
 

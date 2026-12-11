@@ -139,6 +139,9 @@ describe("vendor bill on approval", () => {
 
   it("posts nothing, saying why, when it cannot bill safely", () => {
     expect(v.netsuiteBillPlan(rowOf({ "NGVEEZ-QZYAXK": "awaiting_approval" })).post).toBe(false);
+    // Approved by the pipeline (FIN-P) bills the same as approved by a person.
+    expect(v.netsuiteBillPlan(rowOf({ "NGVEEZ-QZYAXK": "auto_approved" })).post).toBe(true);
+    expect(v.netsuiteBillPlan(rowOf({ "NGVEEZ-QZYAXK": "pending" })).post).toBe(false);
     expect(v.netsuiteBillPlan(rowOf({ "KA4QOA-PX5KWB": JSON.stringify(fields("115", 9000)) })).reason).toMatch(/more than is left/);
     const noPo = v.netsuiteBillPlan(rowOf({ "OZLW2E-6OGXGW": JSON.stringify({ netsuite: { po_number: null, po: null } }) }));
     expect(noPo.post).toBe(false);

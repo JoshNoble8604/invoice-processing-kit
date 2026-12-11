@@ -98,7 +98,10 @@ function netsuiteBillPlan(row) {
   };
   if (!row) { return none('The invoice is not on file'); }
   var s = row.summary || {}, v = row.validation || {};
-  if (row.review_state !== 'approved') { return none('The invoice is not approved'); }
+  // A person's approval (FIN-API) or the pipeline's (FIN-P, auto_approved: nothing held it and it is
+  // within the limits). Until 2026-12-11 only the first made a bill, so a clean PO invoice approved
+  // automatically never reached NetSuite.
+  if (row.review_state !== 'approved' && row.review_state !== 'auto_approved') { return none('The invoice is not approved'); }
   if (s.payable === false || String(s.document_kind || 'invoice') !== 'invoice') { return none('This document is not a bill to pay'); }
   var ns = v.netsuite || null;
   var po = ns && ns.po;

@@ -280,13 +280,15 @@ function applyPriorFindings(record, priors, selfId, opts) {
   r.summary = r.summary || {};
   r.validation = r.validation || {};
   var errors = r.validation.errors = r.validation.errors || [];
+  // Runs twice per invoice (again once it is on file): never add the same error again.
+  var addError = function (e) { if (!errors.some(function (x) { return x && x.code === e.code && x.message === e.message; })) { errors.push(e); } };
   var f = priorFindings(r.summary, priors, selfId);
 
   if (f.duplicates.length) {
-    errors.push({ field: 'invoice_number', code: 'DUPLICATE_INVOICE', value: String(r.summary.invoice_number || ''),
+    addError({ field: 'invoice_number', code: 'DUPLICATE_INVOICE', value: String(r.summary.invoice_number || ''),
       message: 'Already on file as ' + f.duplicates.join(', ') + ' — do not pay twice' });
   } else if (f.possible_duplicates.length) {
-    errors.push({ field: 'invoice_number', code: 'POSSIBLE_DUPLICATE', value: String(r.summary.invoice_number || ''),
+    addError({ field: 'invoice_number', code: 'POSSIBLE_DUPLICATE', value: String(r.summary.invoice_number || ''),
       message: 'Same vendor and amount as ' + f.possible_duplicates.join(', ')
         + ' with a number that reads differently — check it is not the same bill' });
   }
@@ -297,16 +299,16 @@ function applyPriorFindings(record, priors, selfId, opts) {
   var settledOnFile = f.balance_owed !== null && f.balance_owed <= MONEY_TOLERANCE;
   var files = function (list) { return list.map(function (x) { return x.file; }).join(', '); };
   if (f.paid_by && (settledOnFile || f.balance_owed === null)) {
-    errors.push({ field: 'invoice_number', code: 'ALREADY_PAID', value: String(r.summary.invoice_number || ''),
+    addError({ field: 'invoice_number', code: 'ALREADY_PAID', value: String(r.summary.invoice_number || ''),
       message: 'A receipt for this invoice is already on file (' + files(f.payments) + ')'
         + (f.credits.length ? ', and a credit note (' + files(f.credits) + ')' : '') });
   } else if (f.paid_by) {
-    errors.push({ field: 'invoice_number', code: 'PARTLY_PAID', value: String(f.balance_owed),
+    addError({ field: 'invoice_number', code: 'PARTLY_PAID', value: String(f.balance_owed),
       message: 'Partly paid: ' + f.paid_amount + cur + ' paid by ' + files(f.payments)
         + (f.credits.length ? ' and ' + f.credited_amount + cur + ' credited by ' + files(f.credits) : '')
         + '; ' + f.balance_owed + cur + ' of ' + Math.abs(r.summary.total) + cur + ' is still owed' });
   } else if (f.credits.length) {
-    errors.push({ field: 'invoice_number', code: 'CREDIT_NOTE_ON_FILE', value: String(f.balance_owed),
+    addError({ field: 'invoice_number', code: 'CREDIT_NOTE_ON_FILE', value: String(f.balance_owed),
       message: 'A credit note is on file against this invoice (' + files(f.credits) + ')'
         + (f.balance_owed !== null ? '; net to pay ' + f.balance_owed + cur : ' — check the net amount before paying') });
   }
@@ -319,17 +321,17 @@ function applyPriorFindings(record, priors, selfId, opts) {
       + (f.net_owed !== null ? '. Net owed after this credit: ' + f.net_owed + cur : '') });
   }
   if (f.bank_changed_from) {
-    errors.push({ field: 'bank_details', code: 'BANK_DETAILS_CHANGED',
+    addError({ field: 'bank_details', code: 'BANK_DETAILS_CHANGED',
       message: 'Bank details differ from ' + f.bank_changed_from + ' — confirm with the vendor on a known number before paying' });
   }
   if (f.bank_new) {
-    errors.push({ field: 'bank_details', code: 'NEW_BANK_DETAILS',
+    addError({ field: 'bank_details', code: 'NEW_BANK_DETAILS',
       message: 'First bank details on file for ' + (r.summary.vendor_name || 'this vendor')
         + ' — confirm them with the vendor on a known number before paying' });
   }
   // Backfills re-check history: a vendor's first bill approved long ago is not re-held.
   if (f.vendor_new && !(opts && opts.history)) {
-    errors.push({ field: 'vendor_name', code: 'NEW_VENDOR',
+    addError({ field: 'vendor_name', code: 'NEW_VENDOR',
       message: 'First bill from ' + (r.summary.vendor_name || 'this vendor')
         + ' — nothing from them has been approved yet, so a person checks the vendor is real before it is paid' });
   }

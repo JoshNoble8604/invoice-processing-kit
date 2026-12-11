@@ -117,7 +117,9 @@ exports.step = function (input) {
   // Who holds which role comes from Helix (2026-12-11): the app signs the roles the platform
   // gave the signed-in user (b.roles). Without that list (a scheduled run) the policy's own lists
   // apply; with an empty one, nothing is allowed.
-  state = withHelixRoles(state, asker, b.roles);
+  // The person acting: user on most actions, decided_by on a decision, checked_by on a check.
+  var actor = asker || String(b.decided_by || b.checked_by || '').trim();
+  state = withHelixRoles(state, actor, b.roles);
 
   if (action === 'policy') { policyOut = { record: policyView(state, asker, limits) }; }
 

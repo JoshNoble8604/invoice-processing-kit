@@ -144,6 +144,17 @@ describe("FIN-API script-1 with the policy", () => {
     expect(view.policy_out.record).toMatchObject({ ok: true, version: 1, you: { role: "approver", can_edit: false }, limits: { USD: 10000 } });
   });
 
+  it("maps Helix roles for the person deciding (decided_by), not only for user (2026-12-11 staging)", () => {
+    // The app names the person in decided_by on a decision and checked_by on a check, never user.
+    // Mapping roles only for user gave every decision a policy with no admin: every approval refused.
+    const decide = run({ t: { body: { action: "decide", drive_item_id: "d", decision: "approve", decided_by: "glass", roles: ["admin"] } },
+      policy: settings, limit: "10000" });
+    expect(JSON.parse(decide.decide_input.policy).admins).toEqual(["glass"]);
+    const none = run({ t: { body: { action: "decide", drive_item_id: "d", decision: "approve", decided_by: "glass", roles: [] } },
+      policy: settings, limit: "10000" });
+    expect(JSON.parse(none.decide_input.policy).admins).toEqual([]);
+  });
+
   it("passes no policy to decisions when the table was tampered with, and records refused saves", () => {
     const save = run({ t: { body: { action: "policy_save", user: "glass", policy: p1, expect_version: 0 } }, policy: settings });
     const row = asTable({ ...save.policy_out.row, policy_json: JSON.stringify({ ...p1, admins: ["eve"] }) }, 1);

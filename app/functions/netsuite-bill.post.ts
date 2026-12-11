@@ -22,7 +22,8 @@ export default defineFunction<typeof input>(async (ctx) => {
   try {
     const r = await callFinApi<any>(ctx as any, { action: "post_bill", drive_item_id: ctx.input.drive_item_id });
     const bill = r?.record && typeof r.record === "object" ? r.record : null;
-    return { ok: r?.ok !== false && !!bill?.id, message: r?.message ?? "", bill };
+    // FIN-API replies before FIN-NSB has made the bill (2026-12-11), so ok no longer needs a bill id.
+    return { ok: r?.ok !== false, message: r?.message ?? "", bill };
   } catch (e: any) {
     return { ok: false, message: String(e?.message ?? e), bill: null };
   }
