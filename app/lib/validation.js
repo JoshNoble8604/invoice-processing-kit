@@ -2343,15 +2343,118 @@ var EXTRACTION_COLUMNS = { '9WE8YL-EPJAO3': 'drive_item_id', 'WWO2NY-WRVEGO': 'f
   'NGVEEZ-QZYAXK': 'review_state', 'W2WWD3-ZPLB2B': 'processed_at' };
 var RETENTION_OPEN = { pending: 1, awaiting_approval: 1, '': 1 };
 
+/* ---- Keeping invoice_extractions small: archive after 90 days (C1/C3, 2026-12-11) ----------
+ * A settled invoice's row is copied whole to SharePoint ("Invoice Archive/<year>/<drive item>-row<id>.json")
+ * once its newest row is ARCHIVE_AFTER_DAYS old, and the row is then cut down to what the checks
+ * against invoices on file and the learning read (listedRow): the summary, the fields a person
+ * decided or corrected without their boxes and confidences, the line items, the decisions and the
+ * rejection. fields_json gets _archived: <path>, which the app uses to load the rest on demand.
+ * The row itself stays: deleting it would hide a paid invoice from the duplicate check. After
+ * seven years an archived row is deleted, as before; its file is already written. */
+var ARCHIVE_AFTER_DAYS = 90;
+var ARCHIVE_KEEP_FIELD_KEYS = ['v', 'by', 'was', 'learned', 'ok'];
+
+/** The cut-down fields_json and validation_json of a row archived to `path`. */
+function slimArchivedRow(props, path) {
+  var p = props || {};
+  var f = null, val = null;
+  try { f = p['KA4QOA-PX5KWB'] ? JSON.parse(p['KA4QOA-PX5KWB']) : null; } catch (e) { f = null; }
+  try { val = p['OZLW2E-6OGXGW'] ? JSON.parse(p['OZLW2E-6OGXGW']) : null; } catch (e) { val = null; }
+  var slimF = { _archived: path };
+  if (f && typeof f === 'object' && !Array.isArray(f)) {
+    Object.keys(f).forEach(function (k) {
+      var x = f[k];
+      if (k === 'line_items' || k === 'line_items_was') {
+        if (Array.isArray(x)) { slimF[k] = x.slice(0, 60).map(function (l) { return { description: l && l.description, quantity: l && l.quantity, unit_price: l && l.unit_price, amount: l && l.amount }; }); }
+      } else if (x && typeof x === 'object' && !Array.isArray(x)) {
+        var keep = {};
+        ARCHIVE_KEEP_FIELD_KEYS.forEach(function (q) { if (x[q] !== undefined) { keep[q] = x[q]; } });
+        if (x.bb === 'human') { keep.bb = 'human'; }
+        slimF[k] = keep;
+      }
+    });
+  }
+  var slimV = { _archived: path };
+  if (val && typeof val === 'object') {
+    ['decisions', 'rejection', 'approval', 'netsuite'].forEach(function (k) { if (val[k] !== undefined) { slimV[k] = val[k]; } });
+    slimV.errors = (val.errors || []).map(function (e) { return { code: e && e.code, field: e && e.field }; }).slice(0, 50);
+  }
+  return { fields_json: JSON.stringify(slimF), validation_json: JSON.stringify(slimV) };
+}
+
+/** True when a row has been archived (its fields_json names its archive file). */
+function isArchivedRow(props) {
+  var raw = props && props['KA4QOA-PX5KWB'];
+  return typeof raw === 'string' && raw.indexOf('"_archived"') !== -1;
+}
+
 /**
- * FIN-RETAIN, monthly (C4, agreed 2026-12-10: keep 7 years, then archive, never delete). Every
- * invoice_extractions row of an invoice whose NEWEST row was processed more than `years` ago and
- * is settled (not pending or awaiting approval) is written to SharePoint as
- * "Invoice Archive/<year>/<drive_item_id>-row<id>.json", and only then removed from the table
- * (the workflow deletes a row only when its file was written). An open invoice is never archived,
- * however old. At most `limit` rows a run, oldest first, so a run stays short.
- * Returns { archive: [{ row_id, path, content }], due, held_open }.
+ * FIN-RETAIN, daily: what to archive and what to delete, from one page of invoice_extractions.
+ * archive: settled invoices whose newest row is older than opts.days (default 90), not archived
+ * yet, without an open rejection, oldest first, at most opts.limit rows (default 50).
+ * expire: archived rows of invoices whose newest row is older than opts.years (default 7).
+ * Returns { archive: [{ row_id, path, content, fields_json, validation_json }], expire: [row_id],
+ * due, held_open, more } where more is true when the limit left due rows for the next run.
  */
+function archivePlan(pages, now, opts) {
+  var o = opts || {};
+  var days = Number(o.days) > 0 ? Number(o.days) : ARCHIVE_AFTER_DAYS;
+  var years = Number(o.years) > 0 ? Number(o.years) : 7;
+  var cap = Number(o.limit) > 0 ? Number(o.limit) : 50;
+  var t = now ? new Date(now) : new Date();
+  var archiveBefore = new Date(t.getTime() - days * 864e5).toISOString();
+  var expireBefore = new Date(Date.UTC(t.getUTCFullYear() - years, t.getUTCMonth(), t.getUTCDate())).toISOString();
+  var byItem = {};
+  (pages || []).forEach(function (page) {
+    var list = Array.isArray(page) ? page : (page && typeof page === 'object' ? Object.keys(page).map(function (k) { return page[k]; }) : []);
+    list.forEach(function (r) {
+      var p = r && r.properties;
+      if (!p || !p['9WE8YL-EPJAO3']) { return; }
+      (byItem[String(p['9WE8YL-EPJAO3'])] = byItem[String(p['9WE8YL-EPJAO3'])] || []).push(r);
+    });
+  });
+  var due = [], expire = [], heldOpen = 0;
+  Object.keys(byItem).forEach(function (d) {
+    var rows = byItem[d];
+    var newest = rows.reduce(function (a, r) {
+      var at = String(r.properties['W2WWD3-ZPLB2B'] || ''), aat = a ? String(a.properties['W2WWD3-ZPLB2B'] || '') : null;
+      return !a || at > aat || (at === aat && Number(r.id) > Number(a.id)) ? r : a;
+    }, null);
+    var at = String(newest.properties['W2WWD3-ZPLB2B'] || '');
+    if (!at || at >= archiveBefore) { return; }
+    var openRejection = false;
+    try {
+      var vr = JSON.parse(newest.properties['OZLW2E-6OGXGW'] || '{}');
+      openRejection = !!(vr && vr.rejection && vr.rejection.status === 'open');
+    } catch (e) { openRejection = false; }
+    if (RETENTION_OPEN[String(newest.properties['NGVEEZ-QZYAXK'] || '')] || openRejection) { heldOpen++; return; }
+    rows.forEach(function (r) {
+      if (!isArchivedRow(r.properties)) { due.push(r); }
+      else if (at < expireBefore) { expire.push(String(r.id)); }
+    });
+  });
+  due.sort(function (a, b) {
+    var x = String(a.properties['W2WWD3-ZPLB2B'] || ''), z = String(b.properties['W2WWD3-ZPLB2B'] || '');
+    return x < z ? -1 : x > z ? 1 : Number(a.id) - Number(b.id);
+  });
+  var archive = due.slice(0, cap).map(function (r) {
+    var p = r.properties, named = { row_id: String(r.id), archived_at: t.toISOString() };
+    Object.keys(EXTRACTION_COLUMNS).forEach(function (k) { if (p[k] !== undefined) { named[EXTRACTION_COLUMNS[k]] = p[k]; } });
+    var year = String(p['W2WWD3-ZPLB2B'] || '').slice(0, 4) || 'undated';
+    var safe = String(p['9WE8YL-EPJAO3']).replace(/[^A-Za-z0-9_-]/g, '').slice(0, 80);
+    var path = 'Invoice Archive/' + year + '/' + safe + '-row' + r.id + '.json';
+    var slim = slimArchivedRow(p, path);
+    return { row_id: String(r.id), path: path, content: JSON.stringify(named), fields_json: slim.fields_json, validation_json: slim.validation_json };
+  });
+  return { archive: archive, expire: expire.slice(0, cap), due: due.length, held_open: heldOpen, more: due.length > cap || expire.length > cap };
+}
+
+/** An archive path the app may read: "Invoice Archive/<year or undated>/<id>-row<n>.json", nothing else. */
+function isArchivePath(path) {
+  return typeof path === 'string' && /^Invoice Archive\/(\d{4}|undated)\/[A-Za-z0-9_-]{1,80}-row\d{1,12}\.json$/.test(path);
+}
+
+
 /* ----- NetSuite intake (FIN-NSIN, added 2026-12-10) -----
  * Invoices that arrive on a NetSuite ticket: email capture makes a support case and files the
  * PDF in the File Cabinet (by default "Attachments Received", folder -10). FIN-NSIN asks NetSuite
@@ -2411,6 +2514,35 @@ function netsuiteIntakePlan(rows, taken, opts) {
   return { take: fresh.slice(0, cap), skipped: skipped, waiting: Math.max(0, fresh.length - cap) };
 }
 
+/**
+ * The NetSuite RESTlet this build speaks to (netsuite/invoice-restlet). Its replies carry their
+ * version; a different MAJOR version is refused, so a changed RESTlet cannot be half-understood.
+ */
+var NETSUITE_RESTLET_VERSION = '1.0.0';
+
+/**
+ * FIN-NSIN: the file's content, from whichever way it was fetched. reply: the RESTlet's get_file
+ * reply (when netsuite_restlet_url is set); record: the SOAP file record (the fallback). Only a
+ * PDF counts ("%PDF-" is "JVBERi0" in base64); anything else is refused with why.
+ * Returns { ok, content, via, why }.
+ */
+function netsuiteFileContent(reply, record) {
+  var r = reply && typeof reply === 'string' ? (function () { try { return JSON.parse(reply); } catch (e) { return { ok: false, error: 'The RESTlet did not reply with JSON' }; } })() : reply;
+  var via = r ? 'restlet' : 'soap', c = '';
+  if (r) {
+    if (r.ok !== true) { return { ok: false, content: '', via: via, why: 'The RESTlet refused: ' + String(r.error || 'no reason given').slice(0, 300) }; }
+    var want = NETSUITE_RESTLET_VERSION.split('.')[0], have = String(r.version || '').split('.')[0];
+    if (have !== want) { return { ok: false, content: '', via: via, why: 'The RESTlet is version ' + (r.version || 'unknown') + '; this build needs ' + want + '.x. Deploy netsuite/invoice-restlet from this release.' }; }
+    c = typeof r.content_base64 === 'string' ? r.content_base64 : '';
+  } else if (record && typeof record === 'object') {
+    c = typeof record.content === 'string' ? record.content : '';
+  }
+  c = c.replace(/\s+/g, '');
+  if (!c) { return { ok: false, content: '', via: via, why: 'NetSuite gave no file content' }; }
+  if (c.indexOf('JVBERi0') !== 0) { return { ok: false, content: '', via: via, why: 'NetSuite gave a file that is not a PDF' }; }
+  return { ok: true, content: c, via: via, why: '' };
+}
+
 /** The netsuite_intake row for one file's outcome (taken / failed / skipped), as data-tables create_row properties. */
 function netsuiteIntakeRow(item, outcome, driveItemId, detail, now) {
   var c = NETSUITE_INTAKE_COLUMNS, it = item || {};
@@ -2419,6 +2551,15 @@ function netsuiteIntakeRow(item, outcome, driveItemId, detail, now) {
   return Object.keys(c).map(function (k) { return { key: c[k], value: String(v[k] === undefined || v[k] === null ? '' : v[k]) }; });
 }
 
+/**
+ * FIN-RETAIN, monthly (C4, agreed 2026-12-10: keep 7 years, then archive, never delete). Every
+ * invoice_extractions row of an invoice whose NEWEST row was processed more than `years` ago and
+ * is settled (not pending or awaiting approval) is written to SharePoint as
+ * "Invoice Archive/<year>/<drive_item_id>-row<id>.json", and only then removed from the table
+ * (the workflow deletes a row only when its file was written). An open invoice is never archived,
+ * however old. At most `limit` rows a run, oldest first, so a run stays short.
+ * Returns { archive: [{ row_id, path, content }], due, held_open }.
+ */
 function retentionPlan(pages, now, years, limit) {
   var y = typeof years === 'number' && years > 0 ? years : 7;
   var cap = typeof limit === 'number' && limit > 0 ? limit : 50;
@@ -2555,6 +2696,41 @@ function netsuiteBillOutcome(plan, before, after, post, now, row) {
     validation_json: JSON.stringify(validation),
     message: shown.id ? 'NetSuite bill ' + (shown.number || shown.id) + (shown.status ? ' (' + shown.status + ')' : '') : 'not posted to NetSuite: ' + shown.error
   };
+}
+
+/**
+ * FIN-NSB: attach the invoice PDF to its vendor bill, through the RESTlet (attach_to_bill).
+ * The name is what the File Cabinet keeps: the invoice's own file name, made unique by its
+ * SharePoint id (the RESTlet reuses a file of the same name, so a retry never attaches twice).
+ * Returns { ok, bill_id, drive_item_id, file_name } - ok only when a bill exists and the
+ * invoice's file is known.
+ */
+function netsuiteAttachPlan(bill, driveItemId, fileName) {
+  var id = bill && bill.id ? String(bill.id) : '';
+  var item = String(driveItemId || '').replace(/[^A-Za-z0-9_-]/g, '');
+  var base = String(fileName || '').split(/[\\/]/).pop().replace(/[\\/:*?"<>|#%\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').trim();
+  var stem = base.replace(/\.pdf$/i, '').trim() || 'invoice';
+  var tail = item ? ' (' + item.slice(-10) + ')' : '';
+  var name = stem.slice(0, 170 - tail.length).trim() + tail + '.pdf';
+  return { ok: !!(id && item), bill_id: id, drive_item_id: item, file_name: name };
+}
+
+/**
+ * The invoice_events row for the attach: outcome attached / failed, from the RESTlet's reply
+ * (or the error the step left). Same shape as the bill's own event (FIN-NSB data-tables-4).
+ */
+function netsuiteAttachEvent(reply, billEvent, attach, now) {
+  var r = reply;
+  if (typeof r === 'string') { try { r = JSON.parse(r); } catch (e) { r = { ok: false, error: r.slice(0, 200) }; } }
+  var want = NETSUITE_RESTLET_VERSION.split('.')[0];
+  var ok = !!(r && r.ok === true && String(r.version || '').split('.')[0] === want);
+  var why = !r ? 'The RESTlet did not reply'
+    : r.ok !== true ? String(r.error || netsuiteErrorText(r) || 'The RESTlet refused').slice(0, 300)
+    : !ok ? 'The RESTlet is version ' + (r.version || 'unknown') + '; this build needs ' + want + '.x' : '';
+  var e = billEvent || {};
+  return { at: now || new Date().toISOString(), drive_item_id: e.drive_item_id || (attach && attach.drive_item_id) || '', file_name: e.file_name || '',
+    action: 'netsuite_attach', by: e.by || 'on approval', role: e.role || 'system', outcome: ok ? 'attached' : 'failed',
+    detail: ok ? 'PDF attached to bill ' + (attach && attach.bill_id) + ' as ' + (attach && attach.file_name) + ' (file ' + r.file_id + ')' : why };
 }
 
 /**
@@ -4231,7 +4407,7 @@ function rereadRequest(state, user, driveItemId, fileName, rules, now) {
  * restart). Anything else is refused: a settled invoice, a file in progress, one not on file.
  * req is rereadRequest's answer; a refused request stays refused.
  */
-function rereadDecide(req, extRows, ledgerRows, now) {
+function rereadDecide(req, extRows, ledgerRows, now, places) {
   var X = { drive: '9WE8YL-EPJAO3', state: 'NGVEEZ-QZYAXK', at: 'W2WWD3-ZPLB2B' };
   var L = { drive: 'WWW3Y4-NLPWYN', status: 'YKBB5Y-NY5WDG', at: 'KXYQDV-V65XZB' };
   var r = req && typeof req === 'object' ? req : { ok: false, message: 'No request.', event: null };
@@ -4264,8 +4440,8 @@ function rereadDecide(req, extRows, ledgerRows, now) {
     ev.detail = JSON.stringify({ mode: 'restart' });
     return { ok: true, mode: 'restart',
       message: 'Starting it again: the PDF goes back to New Invoices and is read from the start, OCR included. It appears in the queue in a few minutes.',
-      call: null, restart: { drive_item_id: d, graph_endpoint: '/drives/<sharepoint_drive_id>/items/' + encodeURIComponent(d) + '?$select=id,name,parentReference',
-        target_folder_id: '<inbox_folder_id>' }, event: ev };
+      call: null, restart: { drive_item_id: d, graph_endpoint: '/drives/' + places.sharepoint_drive_id + '/items/' + encodeURIComponent(d) + '?$select=id,name,parentReference',
+        target_folder_id: places.inbox_folder_id }, event: ev };
   }
   return refuse(led ? 'This file is ' + (ls || 'being processed') + ', not failed, so it is left alone.' : 'This invoice is not on file.');
 }
@@ -5459,7 +5635,647 @@ function hideFields(state, ex) {
   return hidden;
 }
 
+/* ---- Where this project keeps its files (2026-12-11) ------------------------------------ */
+
+/** The Configuration data keys naming the SharePoint drive and folders the pipeline uses. */
+var SHAREPOINT_PLACE_KEYS = ['sharepoint_drive_id', 'inbox_folder_id', 'wip_folder_id', 'processed_folder_id',
+  'exceptions_folder_id', 'evidence_folder_id'];
+
+/**
+ * The SharePoint drive and folders a step needs, from the step's input (each is a script
+ * variable set to $.config.<key>). Until 2026-12-11 they were literals in every script, so a
+ * copy of the project (staging, a customer's) worked on production's folders. Fails closed:
+ * a step that is missing one throws rather than guess, because a wrong folder moves real
+ * invoices.
+ */
+function sharepointPlaces(input, keys) {
+  var out = {};
+  var missing = [];
+  (keys || SHAREPOINT_PLACE_KEYS).forEach(function (k) {
+    var v = input && typeof input[k] === 'string' ? input[k].trim() : '';
+    if (!v || v.indexOf('{') !== -1) missing.push(k); else out[k] = v;
+  });
+  if (missing.length) throw new Error('This step needs ' + missing.join(', ') + ' in the project Configuration data.');
+  return out;
+}
+
+/* ---- Signed requests from the review app (security finding F-01, 2026-12-11) ----------- */
+
+/**
+ * Ed25519 signature check, synchronous and in plain JavaScript, for FIN-API.
+ *
+ * WHY HERE AND WHY BY HAND. FIN-API used to trust the user id the app sent, so anyone holding
+ * the API Management client token could act as anyone. Now the app signs every request with a
+ * private key only the Helix app holds, and FIN-API checks the signature against the public
+ * keys in the project's Configuration data (app_signing_keys). A Tray script step has no
+ * `require` and fails if the step is async, so Node's crypto and WebCrypto are both out: the
+ * check has to be synchronous pure JS. This is the verify half of TweetNaCl 1.0.3
+ * (https://tweetnacl.js.org, public domain), copied verbatim inside this closure: the field
+ * arithmetic, SHA-512 and crypto_sign_open. tests/signing.test.ts checks it against signatures
+ * made by Node's own Ed25519, including tampered ones.
+ */
+var ED25519 = (function () {
+  var u64 = function(h, l) { this.hi = h|0 >>> 0; this.lo = l|0 >>> 0; };
+  var gf = function(init) {
+    var i, r = new Float64Array(16);
+    if (init) for (i = 0; i < init.length; i++) r[i] = init[i];
+    return r;
+  };
+  var gf0 = gf(),
+      gf1 = gf([1]),
+      _121665 = gf([0xdb41, 1]),
+      D = gf([0x78a3, 0x1359, 0x4dca, 0x75eb, 0xd8ab, 0x4141, 0x0a4d, 0x0070, 0xe898, 0x7779, 0x4079, 0x8cc7, 0xfe73, 0x2b6f, 0x6cee, 0x5203]),
+      D2 = gf([0xf159, 0x26b2, 0x9b94, 0xebd6, 0xb156, 0x8283, 0x149a, 0x00e0, 0xd130, 0xeef3, 0x80f2, 0x198e, 0xfce7, 0x56df, 0xd9dc, 0x2406]),
+      X = gf([0xd51a, 0x8f25, 0x2d60, 0xc956, 0xa7b2, 0x9525, 0xc760, 0x692c, 0xdc5c, 0xfdd6, 0xe231, 0xc0a4, 0x53fe, 0xcd6e, 0x36d3, 0x2169]),
+      Y = gf([0x6658, 0x6666, 0x6666, 0x6666, 0x6666, 0x6666, 0x6666, 0x6666, 0x6666, 0x6666, 0x6666, 0x6666, 0x6666, 0x6666, 0x6666, 0x6666]),
+      I = gf([0xa0b0, 0x4a0e, 0x1b27, 0xc4ee, 0xe478, 0xad2f, 0x1806, 0x2f43, 0xd7a7, 0x3dfb, 0x0099, 0x2b4d, 0xdf0b, 0x4fc1, 0x2480, 0x2b83]);
+  var K = [
+    new u64(0x428a2f98, 0xd728ae22), new u64(0x71374491, 0x23ef65cd),
+    new u64(0xb5c0fbcf, 0xec4d3b2f), new u64(0xe9b5dba5, 0x8189dbbc),
+    new u64(0x3956c25b, 0xf348b538), new u64(0x59f111f1, 0xb605d019),
+    new u64(0x923f82a4, 0xaf194f9b), new u64(0xab1c5ed5, 0xda6d8118),
+    new u64(0xd807aa98, 0xa3030242), new u64(0x12835b01, 0x45706fbe),
+    new u64(0x243185be, 0x4ee4b28c), new u64(0x550c7dc3, 0xd5ffb4e2),
+    new u64(0x72be5d74, 0xf27b896f), new u64(0x80deb1fe, 0x3b1696b1),
+    new u64(0x9bdc06a7, 0x25c71235), new u64(0xc19bf174, 0xcf692694),
+    new u64(0xe49b69c1, 0x9ef14ad2), new u64(0xefbe4786, 0x384f25e3),
+    new u64(0x0fc19dc6, 0x8b8cd5b5), new u64(0x240ca1cc, 0x77ac9c65),
+    new u64(0x2de92c6f, 0x592b0275), new u64(0x4a7484aa, 0x6ea6e483),
+    new u64(0x5cb0a9dc, 0xbd41fbd4), new u64(0x76f988da, 0x831153b5),
+    new u64(0x983e5152, 0xee66dfab), new u64(0xa831c66d, 0x2db43210),
+    new u64(0xb00327c8, 0x98fb213f), new u64(0xbf597fc7, 0xbeef0ee4),
+    new u64(0xc6e00bf3, 0x3da88fc2), new u64(0xd5a79147, 0x930aa725),
+    new u64(0x06ca6351, 0xe003826f), new u64(0x14292967, 0x0a0e6e70),
+    new u64(0x27b70a85, 0x46d22ffc), new u64(0x2e1b2138, 0x5c26c926),
+    new u64(0x4d2c6dfc, 0x5ac42aed), new u64(0x53380d13, 0x9d95b3df),
+    new u64(0x650a7354, 0x8baf63de), new u64(0x766a0abb, 0x3c77b2a8),
+    new u64(0x81c2c92e, 0x47edaee6), new u64(0x92722c85, 0x1482353b),
+    new u64(0xa2bfe8a1, 0x4cf10364), new u64(0xa81a664b, 0xbc423001),
+    new u64(0xc24b8b70, 0xd0f89791), new u64(0xc76c51a3, 0x0654be30),
+    new u64(0xd192e819, 0xd6ef5218), new u64(0xd6990624, 0x5565a910),
+    new u64(0xf40e3585, 0x5771202a), new u64(0x106aa070, 0x32bbd1b8),
+    new u64(0x19a4c116, 0xb8d2d0c8), new u64(0x1e376c08, 0x5141ab53),
+    new u64(0x2748774c, 0xdf8eeb99), new u64(0x34b0bcb5, 0xe19b48a8),
+    new u64(0x391c0cb3, 0xc5c95a63), new u64(0x4ed8aa4a, 0xe3418acb),
+    new u64(0x5b9cca4f, 0x7763e373), new u64(0x682e6ff3, 0xd6b2b8a3),
+    new u64(0x748f82ee, 0x5defb2fc), new u64(0x78a5636f, 0x43172f60),
+    new u64(0x84c87814, 0xa1f0ab72), new u64(0x8cc70208, 0x1a6439ec),
+    new u64(0x90befffa, 0x23631e28), new u64(0xa4506ceb, 0xde82bde9),
+    new u64(0xbef9a3f7, 0xb2c67915), new u64(0xc67178f2, 0xe372532b),
+    new u64(0xca273ece, 0xea26619c), new u64(0xd186b8c7, 0x21c0c207),
+    new u64(0xeada7dd6, 0xcde0eb1e), new u64(0xf57d4f7f, 0xee6ed178),
+    new u64(0x06f067aa, 0x72176fba), new u64(0x0a637dc5, 0xa2c898a6),
+    new u64(0x113f9804, 0xbef90dae), new u64(0x1b710b35, 0x131c471b),
+    new u64(0x28db77f5, 0x23047d84), new u64(0x32caab7b, 0x40c72493),
+    new u64(0x3c9ebe0a, 0x15c9bebc), new u64(0x431d67c4, 0x9c100d4c),
+    new u64(0x4cc5d4be, 0xcb3e42b6), new u64(0x597f299c, 0xfc657e2a),
+    new u64(0x5fcb6fab, 0x3ad6faec), new u64(0x6c44198c, 0x4a475817)
+  ];
+  var iv = new Uint8Array([
+    0x6a,0x09,0xe6,0x67,0xf3,0xbc,0xc9,0x08,
+    0xbb,0x67,0xae,0x85,0x84,0xca,0xa7,0x3b,
+    0x3c,0x6e,0xf3,0x72,0xfe,0x94,0xf8,0x2b,
+    0xa5,0x4f,0xf5,0x3a,0x5f,0x1d,0x36,0xf1,
+    0x51,0x0e,0x52,0x7f,0xad,0xe6,0x82,0xd1,
+    0x9b,0x05,0x68,0x8c,0x2b,0x3e,0x6c,0x1f,
+    0x1f,0x83,0xd9,0xab,0xfb,0x41,0xbd,0x6b,
+    0x5b,0xe0,0xcd,0x19,0x13,0x7e,0x21,0x79
+  ]);
+  var L = new Float64Array([0xed, 0xd3, 0xf5, 0x5c, 0x1a, 0x63, 0x12, 0x58, 0xd6, 0x9c, 0xf7, 0xa2, 0xde, 0xf9, 0xde, 0x14, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x10]);
+
+  function modL(r, x) {
+    var carry, i, j, k;
+    for (i = 63; i >= 32; --i) {
+      carry = 0;
+      for (j = i - 32, k = i - 12; j < k; ++j) {
+        x[j] += carry - 16 * x[i] * L[j - (i - 32)];
+        carry = Math.floor((x[j] + 128) / 256);
+        x[j] -= carry * 256;
+      }
+      x[j] += carry;
+      x[i] = 0;
+    }
+    carry = 0;
+    for (j = 0; j < 32; j++) {
+      x[j] += carry - (x[31] >> 4) * L[j];
+      carry = x[j] >> 8;
+      x[j] &= 255;
+    }
+    for (j = 0; j < 32; j++) x[j] -= carry * L[j];
+    for (i = 0; i < 32; i++) {
+      x[i+1] += x[i] >> 8;
+      r[i] = x[i] & 255;
+    }
+  }
+  function ld32(x, i) {
+    var u = x[i+3] & 0xff;
+    u = (u<<8)|(x[i+2] & 0xff);
+    u = (u<<8)|(x[i+1] & 0xff);
+    return (u<<8)|(x[i+0] & 0xff);
+  }
+  function dl64(x, i) {
+    var h = (x[i] << 24) | (x[i+1] << 16) | (x[i+2] << 8) | x[i+3];
+    var l = (x[i+4] << 24) | (x[i+5] << 16) | (x[i+6] << 8) | x[i+7];
+    return new u64(h, l);
+  }
+  function st32(x, j, u) {
+    var i;
+    for (i = 0; i < 4; i++) { x[j+i] = u & 255; u >>>= 8; }
+  }
+  function ts64(x, i, u) {
+    x[i]   = (u.hi >> 24) & 0xff;
+    x[i+1] = (u.hi >> 16) & 0xff;
+    x[i+2] = (u.hi >>  8) & 0xff;
+    x[i+3] = u.hi & 0xff;
+    x[i+4] = (u.lo >> 24)  & 0xff;
+    x[i+5] = (u.lo >> 16)  & 0xff;
+    x[i+6] = (u.lo >>  8)  & 0xff;
+    x[i+7] = u.lo & 0xff;
+  }
+  function vn(x, xi, y, yi, n) {
+    var i,d = 0;
+    for (i = 0; i < n; i++) d |= x[xi+i]^y[yi+i];
+    return (1 & ((d - 1) >>> 8)) - 1;
+  }
+  function crypto_verify_32(x, xi, y, yi) {
+    return vn(x,xi,y,yi,32);
+  }
+  function set25519(r, a) {
+    var i;
+    for (i = 0; i < 16; i++) r[i] = a[i]|0;
+  }
+  function car25519(o) {
+    var c;
+    var i;
+    for (i = 0; i < 16; i++) {
+        o[i] += 65536;
+        c = Math.floor(o[i] / 65536);
+        o[(i+1)*(i<15?1:0)] += c - 1 + 37 * (c-1) * (i===15?1:0);
+        o[i] -= (c * 65536);
+    }
+  }
+  function sel25519(p, q, b) {
+    var t, c = ~(b-1);
+    for (var i = 0; i < 16; i++) {
+      t = c & (p[i] ^ q[i]);
+      p[i] ^= t;
+      q[i] ^= t;
+    }
+  }
+  function pack25519(o, n) {
+    var i, j, b;
+    var m = gf(), t = gf();
+    for (i = 0; i < 16; i++) t[i] = n[i];
+    car25519(t);
+    car25519(t);
+    car25519(t);
+    for (j = 0; j < 2; j++) {
+      m[0] = t[0] - 0xffed;
+      for (i = 1; i < 15; i++) {
+        m[i] = t[i] - 0xffff - ((m[i-1]>>16) & 1);
+        m[i-1] &= 0xffff;
+      }
+      m[15] = t[15] - 0x7fff - ((m[14]>>16) & 1);
+      b = (m[15]>>16) & 1;
+      m[14] &= 0xffff;
+      sel25519(t, m, 1-b);
+    }
+    for (i = 0; i < 16; i++) {
+      o[2*i] = t[i] & 0xff;
+      o[2*i+1] = t[i]>>8;
+    }
+  }
+  function neq25519(a, b) {
+    var c = new Uint8Array(32), d = new Uint8Array(32);
+    pack25519(c, a);
+    pack25519(d, b);
+    return crypto_verify_32(c, 0, d, 0);
+  }
+  function par25519(a) {
+    var d = new Uint8Array(32);
+    pack25519(d, a);
+    return d[0] & 1;
+  }
+  function unpack25519(o, n) {
+    var i;
+    for (i = 0; i < 16; i++) o[i] = n[2*i] + (n[2*i+1] << 8);
+    o[15] &= 0x7fff;
+  }
+  function A(o, a, b) {
+    var i;
+    for (i = 0; i < 16; i++) o[i] = (a[i] + b[i])|0;
+  }
+  function Z(o, a, b) {
+    var i;
+    for (i = 0; i < 16; i++) o[i] = (a[i] - b[i])|0;
+  }
+  function M(o, a, b) {
+    var i, j, t = new Float64Array(31);
+    for (i = 0; i < 31; i++) t[i] = 0;
+    for (i = 0; i < 16; i++) {
+      for (j = 0; j < 16; j++) {
+        t[i+j] += a[i] * b[j];
+      }
+    }
+    for (i = 0; i < 15; i++) {
+      t[i] += 38 * t[i+16];
+    }
+    for (i = 0; i < 16; i++) o[i] = t[i];
+    car25519(o);
+    car25519(o);
+  }
+  function S(o, a) {
+    M(o, a, a);
+  }
+  function inv25519(o, i) {
+    var c = gf();
+    var a;
+    for (a = 0; a < 16; a++) c[a] = i[a];
+    for (a = 253; a >= 0; a--) {
+      S(c, c);
+      if(a !== 2 && a !== 4) M(c, c, i);
+    }
+    for (a = 0; a < 16; a++) o[a] = c[a];
+  }
+  function pow2523(o, i) {
+    var c = gf();
+    var a;
+    for (a = 0; a < 16; a++) c[a] = i[a];
+    for (a = 250; a >= 0; a--) {
+        S(c, c);
+        if(a !== 1) M(c, c, i);
+    }
+    for (a = 0; a < 16; a++) o[a] = c[a];
+  }
+  function add64() {
+    var a = 0, b = 0, c = 0, d = 0, m16 = 65535, l, h, i;
+    for (i = 0; i < arguments.length; i++) {
+      l = arguments[i].lo;
+      h = arguments[i].hi;
+      a += (l & m16); b += (l >>> 16);
+      c += (h & m16); d += (h >>> 16);
+    }
+
+    b += (a >>> 16);
+    c += (b >>> 16);
+    d += (c >>> 16);
+
+    return new u64((c & m16) | (d << 16), (a & m16) | (b << 16));
+  }
+  function shr64(x, c) {
+    return new u64((x.hi >>> c), (x.lo >>> c) | (x.hi << (32 - c)));
+  }
+  function xor64() {
+    var l = 0, h = 0, i;
+    for (i = 0; i < arguments.length; i++) {
+      l ^= arguments[i].lo;
+      h ^= arguments[i].hi;
+    }
+    return new u64(h, l);
+  }
+  function R(x, c) {
+    var h, l, c1 = 32 - c;
+    if (c < 32) {
+      h = (x.hi >>> c) | (x.lo << c1);
+      l = (x.lo >>> c) | (x.hi << c1);
+    } else if (c < 64) {
+      h = (x.lo >>> c) | (x.hi << c1);
+      l = (x.hi >>> c) | (x.lo << c1);
+    }
+    return new u64(h, l);
+  }
+  function Ch(x, y, z) {
+    var h = (x.hi & y.hi) ^ (~x.hi & z.hi),
+        l = (x.lo & y.lo) ^ (~x.lo & z.lo);
+    return new u64(h, l);
+  }
+  function Maj(x, y, z) {
+    var h = (x.hi & y.hi) ^ (x.hi & z.hi) ^ (y.hi & z.hi),
+        l = (x.lo & y.lo) ^ (x.lo & z.lo) ^ (y.lo & z.lo);
+    return new u64(h, l);
+  }
+  function Sigma0(x) { return xor64(R(x,28), R(x,34), R(x,39)); }
+  function Sigma1(x) { return xor64(R(x,14), R(x,18), R(x,41)); }
+  function sigma0(x) { return xor64(R(x, 1), R(x, 8), shr64(x,7)); }
+  function sigma1(x) { return xor64(R(x,19), R(x,61), shr64(x,6)); }
+  function crypto_hashblocks(x, m, n) {
+    var z = [], b = [], a = [], w = [], t, i, j;
+
+    for (i = 0; i < 8; i++) z[i] = a[i] = dl64(x, 8*i);
+
+    var pos = 0;
+    while (n >= 128) {
+      for (i = 0; i < 16; i++) w[i] = dl64(m, 8*i+pos);
+      for (i = 0; i < 80; i++) {
+        for (j = 0; j < 8; j++) b[j] = a[j];
+        t = add64(a[7], Sigma1(a[4]), Ch(a[4], a[5], a[6]), K[i], w[i%16]);
+        b[7] = add64(t, Sigma0(a[0]), Maj(a[0], a[1], a[2]));
+        b[3] = add64(b[3], t);
+        for (j = 0; j < 8; j++) a[(j+1)%8] = b[j];
+        if (i%16 === 15) {
+          for (j = 0; j < 16; j++) {
+            w[j] = add64(w[j], w[(j+9)%16], sigma0(w[(j+1)%16]), sigma1(w[(j+14)%16]));
+          }
+        }
+      }
+
+      for (i = 0; i < 8; i++) {
+        a[i] = add64(a[i], z[i]);
+        z[i] = a[i];
+      }
+
+      pos += 128;
+      n -= 128;
+    }
+
+    for (i = 0; i < 8; i++) ts64(x, 8*i, z[i]);
+    return n;
+  }
+  function crypto_hash(out, m, n) {
+    var h = new Uint8Array(64), x = new Uint8Array(256);
+    var i, b = n;
+
+    for (i = 0; i < 64; i++) h[i] = iv[i];
+
+    crypto_hashblocks(h, m, n);
+    n %= 128;
+
+    for (i = 0; i < 256; i++) x[i] = 0;
+    for (i = 0; i < n; i++) x[i] = m[b-n+i];
+    x[n] = 128;
+
+    n = 256-128*(n<112?1:0);
+    x[n-9] = 0;
+    ts64(x, n-8, new u64((b / 0x20000000) | 0, b << 3));
+    crypto_hashblocks(h, x, n);
+
+    for (i = 0; i < 64; i++) out[i] = h[i];
+
+    return 0;
+  }
+  function add(p, q) {
+    var a = gf(), b = gf(), c = gf(),
+        d = gf(), e = gf(), f = gf(),
+        g = gf(), h = gf(), t = gf();
+
+    Z(a, p[1], p[0]);
+    Z(t, q[1], q[0]);
+    M(a, a, t);
+    A(b, p[0], p[1]);
+    A(t, q[0], q[1]);
+    M(b, b, t);
+    M(c, p[3], q[3]);
+    M(c, c, D2);
+    M(d, p[2], q[2]);
+    A(d, d, d);
+    Z(e, b, a);
+    Z(f, d, c);
+    A(g, d, c);
+    A(h, b, a);
+
+    M(p[0], e, f);
+    M(p[1], h, g);
+    M(p[2], g, f);
+    M(p[3], e, h);
+  }
+  function cswap(p, q, b) {
+    var i;
+    for (i = 0; i < 4; i++) {
+      sel25519(p[i], q[i], b);
+    }
+  }
+  function pack(r, p) {
+    var tx = gf(), ty = gf(), zi = gf();
+    inv25519(zi, p[2]);
+    M(tx, p[0], zi);
+    M(ty, p[1], zi);
+    pack25519(r, ty);
+    r[31] ^= par25519(tx) << 7;
+  }
+  function scalarmult(p, q, s) {
+    var b, i;
+    set25519(p[0], gf0);
+    set25519(p[1], gf1);
+    set25519(p[2], gf1);
+    set25519(p[3], gf0);
+    for (i = 255; i >= 0; --i) {
+      b = (s[(i/8)|0] >> (i&7)) & 1;
+      cswap(p, q, b);
+      add(q, p);
+      add(p, p);
+      cswap(p, q, b);
+    }
+  }
+  function scalarbase(p, s) {
+    var q = [gf(), gf(), gf(), gf()];
+    set25519(q[0], X);
+    set25519(q[1], Y);
+    set25519(q[2], gf1);
+    M(q[3], X, Y);
+    scalarmult(p, q, s);
+  }
+  function modL(r, x) {
+    var carry, i, j, k;
+    for (i = 63; i >= 32; --i) {
+      carry = 0;
+      for (j = i - 32, k = i - 12; j < k; ++j) {
+        x[j] += carry - 16 * x[i] * L[j - (i - 32)];
+        carry = Math.floor((x[j] + 128) / 256);
+        x[j] -= carry * 256;
+      }
+      x[j] += carry;
+      x[i] = 0;
+    }
+    carry = 0;
+    for (j = 0; j < 32; j++) {
+      x[j] += carry - (x[31] >> 4) * L[j];
+      carry = x[j] >> 8;
+      x[j] &= 255;
+    }
+    for (j = 0; j < 32; j++) x[j] -= carry * L[j];
+    for (i = 0; i < 32; i++) {
+      x[i+1] += x[i] >> 8;
+      r[i] = x[i] & 255;
+    }
+  }
+  function reduce(r) {
+    var x = new Float64Array(64), i;
+    for (i = 0; i < 64; i++) x[i] = r[i];
+    for (i = 0; i < 64; i++) r[i] = 0;
+    modL(r, x);
+  }
+  function unpackneg(r, p) {
+    var t = gf(), chk = gf(), num = gf(),
+        den = gf(), den2 = gf(), den4 = gf(),
+        den6 = gf();
+
+    set25519(r[2], gf1);
+    unpack25519(r[1], p);
+    S(num, r[1]);
+    M(den, num, D);
+    Z(num, num, r[2]);
+    A(den, r[2], den);
+
+    S(den2, den);
+    S(den4, den2);
+    M(den6, den4, den2);
+    M(t, den6, num);
+    M(t, t, den);
+
+    pow2523(t, t);
+    M(t, t, num);
+    M(t, t, den);
+    M(t, t, den);
+    M(r[0], t, den);
+
+    S(chk, r[0]);
+    M(chk, chk, den);
+    if (neq25519(chk, num)) M(r[0], r[0], I);
+
+    S(chk, r[0]);
+    M(chk, chk, den);
+    if (neq25519(chk, num)) return -1;
+
+    if (par25519(r[0]) === (p[31]>>7)) Z(r[0], gf0, r[0]);
+
+    M(r[3], r[0], r[1]);
+    return 0;
+  }
+  function crypto_sign_open(m, sm, n, pk) {
+    var i;
+    var t = new Uint8Array(32), h = new Uint8Array(64);
+    var p = [gf(), gf(), gf(), gf()],
+        q = [gf(), gf(), gf(), gf()];
+
+    if (n < 64) return -1;
+
+    if (unpackneg(q, pk)) return -1;
+
+    for (i = 0; i < n; i++) m[i] = sm[i];
+    for (i = 0; i < 32; i++) m[i+32] = pk[i];
+    crypto_hash(h, m, n);
+    reduce(h);
+    scalarmult(p, q, h);
+
+    scalarbase(q, sm.subarray(32));
+    add(p, q);
+    pack(t, p);
+
+    n -= 64;
+    if (crypto_verify_32(sm, 0, t, 0)) {
+      for (i = 0; i < n; i++) m[i] = 0;
+      return -1;
+    }
+
+    for (i = 0; i < n; i++) m[i] = sm[i + 64];
+    return n;
+  }
+
+  return {
+    /** True when sig (64 bytes) is pk's (32 bytes) Ed25519 signature of msg. Uint8Arrays. */
+    verify: function (msg, sig, pk) {
+      if (!(sig && sig.length === 64 && pk && pk.length === 32)) return false;
+      var sm = new Uint8Array(64 + msg.length);
+      var m = new Uint8Array(64 + msg.length);
+      var i;
+      for (i = 0; i < 64; i++) sm[i] = sig[i];
+      for (i = 0; i < msg.length; i++) sm[i + 64] = msg[i];
+      return crypto_sign_open(m, sm, sm.length, pk) >= 0;
+    },
+  };
+})();
+
+/** Bytes of a base64 string (standard or URL alphabet), or null when it is not base64. */
+function base64Bytes(s) {
+  if (typeof s !== 'string') return null;
+  var t = s.replace(/-/g, '+').replace(/_/g, '/').replace(/=+$/, '');
+  if (!/^[A-Za-z0-9+/]*$/.test(t) || t.length % 4 === 1) return null;
+  var A = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+  var out = new Uint8Array(Math.floor(t.length * 3 / 4));
+  var buf = 0, bits = 0, n = 0;
+  for (var i = 0; i < t.length; i++) {
+    buf = (buf << 6) | A.indexOf(t[i]);
+    bits += 6;
+    if (bits >= 8) { bits -= 8; out[n++] = (buf >> bits) & 255; }
+  }
+  return out;
+}
+
+/** UTF-8 bytes of a string, without TextEncoder (the Tray sandbox is not promised one). */
+function utf8Bytes(s) {
+  var out = [];
+  for (var i = 0; i < s.length; i++) {
+    var c = s.charCodeAt(i);
+    if (c >= 0xd800 && c <= 0xdbff && i + 1 < s.length) {
+      var d = s.charCodeAt(i + 1);
+      if (d >= 0xdc00 && d <= 0xdfff) { c = 0x10000 + ((c - 0xd800) << 10) + (d - 0xdc00); i++; }
+    }
+    if (c < 0x80) out.push(c);
+    else if (c < 0x800) out.push(0xc0 | (c >> 6), 0x80 | (c & 63));
+    else if (c < 0x10000) out.push(0xe0 | (c >> 12), 0x80 | ((c >> 6) & 63), 0x80 | (c & 63));
+    else out.push(0xf0 | (c >> 18), 0x80 | ((c >> 12) & 63), 0x80 | ((c >> 6) & 63), 0x80 | (c & 63));
+  }
+  return new Uint8Array(out);
+}
+
+/** How old or how far ahead a signed request may be, in milliseconds. */
+var SIGNED_REQUEST_WINDOW_MS = 5 * 60 * 1000;
+
+/**
+ * The version of the request contract between the review app and FIN-API. Raise it when a
+ * change on one side needs the other: FIN-API refuses a different one with a clear message,
+ * so a half-done release fails loudly rather than oddly. Both sides read it from here.
+ */
+var FIN_API_CONTRACT = 2;
+
+/** What is signed: a fixed label, the key id, the time and the exact payload text. */
+function signedRequestMessage(kid, ts, payload) {
+  return 'fin-api.v1\n' + kid + '\n' + ts + '\n' + payload;
+}
+
+/**
+ * Check a signed request to FIN-API and return what it asks for.
+ *
+ * body.signed is { kid, ts, payload, sig }: payload is the request as JSON text, ts the time it
+ * was signed (ms since 1970), sig the base64 Ed25519 signature of signedRequestMessage(kid, ts,
+ * payload). keys is the app_signing_keys config value: JSON { "<kid>": "<base64 public key>" }.
+ * Several keys may be trusted at once, so a key can be replaced without a gap.
+ *
+ * Fails closed: no keys configured, an unknown key, a bad signature, a stale or future time, a
+ * payload that is not an object or the wrong contract version are all refusals.
+ * Returns { ok: true, request } or { ok: false, message }.
+ */
+function verifySignedRequest(body, keys, now) {
+  var refuse = function (message) { return { ok: false, message: message }; };
+  var trusted = keys;
+  if (typeof trusted === 'string') { try { trusted = JSON.parse(trusted); } catch (e) { trusted = null; } }
+  if (!trusted || typeof trusted !== 'object' || !Object.keys(trusted).length) {
+    return refuse('FIN-API has no app signing key configured (app_signing_keys), so it accepts no request.');
+  }
+  var s = body && body.signed;
+  if (!s || typeof s !== 'object') return refuse('Unsigned request: FIN-API only accepts requests signed by the review app.');
+  var kid = String(s.kid || '');
+  if (!Object.prototype.hasOwnProperty.call(trusted, kid)) return refuse('The request was signed with a key FIN-API does not trust (' + kid.slice(0, 24) + ').');
+  var ts = Number(s.ts);
+  if (!isFinite(ts) || Math.abs(Number(now) - ts) > SIGNED_REQUEST_WINDOW_MS) return refuse('The request is too old or its clock is wrong. Try again.');
+  if (typeof s.payload !== 'string') return refuse('The signed request has no payload.');
+  var pk = base64Bytes(String(trusted[kid]));
+  var sig = base64Bytes(String(s.sig || ''));
+  if (!pk || pk.length !== 32) return refuse('The configured key ' + kid + ' is not a 32-byte Ed25519 public key.');
+  if (!sig || !ED25519.verify(utf8Bytes(signedRequestMessage(kid, s.ts, s.payload)), sig, pk)) return refuse('The request signature does not match.');
+  var request;
+  try { request = JSON.parse(s.payload); } catch (e) { return refuse('The signed payload is not JSON.'); }
+  if (!request || typeof request !== 'object' || Array.isArray(request)) return refuse('The signed payload is not an object.');
+  if (Number(request.contract) !== FIN_API_CONTRACT) {
+    return refuse('The review app and FIN-API are on different releases (app contract ' + request.contract + ', FIN-API ' + FIN_API_CONTRACT + '). Release both together.');
+  }
+  return { ok: true, request: request };
+}
+
 module.exports = {
+  ARCHIVE_AFTER_DAYS, slimArchivedRow, isArchivedRow, archivePlan, isArchivePath,
+  SHAREPOINT_PLACE_KEYS, sharepointPlaces,
+  ED25519, base64Bytes, utf8Bytes, SIGNED_REQUEST_WINDOW_MS, FIN_API_CONTRACT, signedRequestMessage, verifySignedRequest,
   rereadRequest, rereadDecide, RECHECK_SETTLES, REREAD_SETTLES,
   REREAD_OPEN_STATES, replaceFromReread, rereadReplacePlan,
   RULE_SOFTENABLE, cleanRules, settingsRules, limitsWithRules, applyWarnOnly, rulesChanges,
@@ -5485,7 +6301,7 @@ module.exports = {
   TEXT_LAYER_CONFIDENCE, correctFromTextLayer, TEXT_LAYER_MAX_CHARS, textLayerFor, withTextLayer,
   humanCorrections, humanBoxes, boxPlace, humanConfirmations, LINES_REVIEW_FIELD,
   humanLineCorrection, lineCorrectionShape, correctionShape, VENDOR_MEMORY_MAX_CHARS,
-  promptSafeName, vendorMemory, INVOICE_CHECK_IDS, totalsCheckable, invoiceChecksRun, invoiceRegressionCase, reviseAfterReview, netsuiteQueries, netsuiteSnapshot, applyNetsuiteFindings, rereadNetsuite, netsuiteBillPlan, netsuiteBillOutcome, netsuiteBillExternalId, netsuitePaymentUpdates, NETSUITE_PAYMENT_SQL, retentionPlan, netsuiteIntakeSql, netsuiteIntakeName, netsuiteIntakePlan, netsuiteIntakeRow, NETSUITE_INTAKE_COLUMNS, NETSUITE_INTAKE_DEFAULTS, invoiceRowFor, REJECT_REASONS, REJECT_MIN_NOTE, rejectReason, rejectionRecord, mayResolveRejection, rejectionFacts, rejectionBrief, rejectionDraftCheck, REJECT_TASKS, NETSUITE_HOLDS, NETSUITE_MODES, DOCUMENT_KIND_FIELD, DOCUMENT_KINDS, runInvoiceRegression,
+  promptSafeName, vendorMemory, INVOICE_CHECK_IDS, totalsCheckable, invoiceChecksRun, invoiceRegressionCase, reviseAfterReview, netsuiteQueries, netsuiteSnapshot, applyNetsuiteFindings, rereadNetsuite, netsuiteBillPlan, netsuiteBillOutcome, netsuiteBillExternalId, netsuitePaymentUpdates, NETSUITE_PAYMENT_SQL, retentionPlan, netsuiteIntakeSql, netsuiteIntakeName, netsuiteIntakePlan, netsuiteIntakeRow, NETSUITE_RESTLET_VERSION, netsuiteFileContent, netsuiteAttachPlan, netsuiteAttachEvent, NETSUITE_INTAKE_COLUMNS, NETSUITE_INTAKE_DEFAULTS, invoiceRowFor, REJECT_REASONS, REJECT_MIN_NOTE, rejectReason, rejectionRecord, mayResolveRejection, rejectionFacts, rejectionBrief, rejectionDraftCheck, REJECT_TASKS, NETSUITE_HOLDS, NETSUITE_MODES, DOCUMENT_KIND_FIELD, DOCUMENT_KINDS, runInvoiceRegression,
   invoiceRegressionSet, checkInvoiceRegressions, evidenceWords, round4, unionBox, locateField,
   pageWords, addressPartAccept, invoiceFieldBoxes, backfillFieldBoxes, rowsNeedingBoxes,
   CELL_MAX_CHARS, fitFieldsToCell, transcriptFromWords, evidenceFromWords, refreshFromReread,

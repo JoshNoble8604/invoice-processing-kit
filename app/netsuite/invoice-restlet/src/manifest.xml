@@ -1,0 +1,4 @@
+<manifest projecttype="ACCOUNTCUSTOMIZATION">
+  <projectname>Tray invoice processing</projectname>
+  <frameworkversion>1.0</frameworkversion>
+</manifest>

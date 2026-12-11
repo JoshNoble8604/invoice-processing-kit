@@ -43,9 +43,10 @@ exports.step = function (input) {
     x_state: 'NGVEEZ-QZYAXK', x_at: 'W2WWD3-ZPLB2B',
     l_drive: 'WWW3Y4-NLPWYN', l_at: 'KXYQDV-V65XZB', l_note: 'Y8WPVW-K8JZQV'
   };
+  var SP = sharepointPlaces(input, ['sharepoint_drive_id', 'processed_folder_id', 'exceptions_folder_id']);
   var FOLDERS = {
-    approve: { id: '<processed_folder_id>', name: 'Processed' },
-    reject: { id: '<exceptions_folder_id>', name: 'Exceptions' }
+    approve: { id: SP.processed_folder_id, name: 'Processed' },
+    reject: { id: SP.exceptions_folder_id, name: 'Exceptions' }
   };
 
   function rows(a) { return Array.isArray(a) ? a : []; }
@@ -151,7 +152,7 @@ exports.step = function (input) {
       ledger_found: !!ledR, ledger_row_id: ledR ? String(ledR.id) : '',
       ledger_note: ledR ? (priorR ? priorR + '; ' : '') + 'rejection resolved by ' + by + ' at ' + now : '',
       move: false, message: 'Rejection resolved.', target_folder_id: FOLDERS.reject.id, target_name: FOLDERS.reject.name,
-      graph_endpoint: '/drives/<sharepoint_drive_id>/items/' + encodeURIComponent(d),
+      graph_endpoint: '/drives/' + SP.sharepoint_drive_id + '/items/' + encodeURIComponent(d),
       warnings: [], event: event('recorded', { state: prevState, rejection: rj.id, reason: rj.code, resolution: what.slice(0, 500) })
     };
   }
@@ -337,7 +338,7 @@ exports.step = function (input) {
     message: gate.message || '',
     target_folder_id: target.id,
     target_name: target.name,
-    graph_endpoint: '/drives/<sharepoint_drive_id>/items/' + encodeURIComponent(d),
+    graph_endpoint: '/drives/' + SP.sharepoint_drive_id + '/items/' + encodeURIComponent(d),
     warnings: warnings,
     event: event('recorded', { state: state, approval: entry.approval || null, corrected: corrected, lines_corrected: linesCorrected,
       bank_ref: entry.bank_ref || null, findings: findingsNow, note: note.slice(0, 500),

@@ -1,7 +1,9 @@
 import { describe, it, expect } from "vitest";
 import * as rules from "../lib/validation.js";
+import { signedStepInput, PLACES } from "./_signed";
 
 // Payment controls: roles, limits, two approvers, no approving your own corrections, bank call-back.
+const placed = (i: any) => (i && typeof i === "object" ? { ...PLACES, ...i } : i);
 const v: any = rules;
 
 const policy = v.readApprovalPolicy(JSON.stringify({
@@ -177,7 +179,7 @@ describe("FIN-API's decision steps with the controls", async () => {
     vm.createContext(sandbox);
     const pre = file === "FIN-API.read-action-step.js" ? readBlock + "\n\n" : withBlock ? block + "\n" : "";
     new vm.Script(pre + readFileSync(`tray/${file}`, "utf8")).runInContext(sandbox);
-    return sandbox.exports.step(input);
+    return sandbox.exports.step(placed(file === "FIN-API.read-action-step.js" ? signedStepInput(input) : input));
   };
   const pol = JSON.stringify({ admins: ["ada"], approvers: ["bo"], reviewers: "*" });
   const row = (total: number, errors: unknown[] = [], decisions: unknown[] = [], state = "pending") => [{ id: "7", properties: {

@@ -6,6 +6,10 @@
  *
  * Also returns event, the invoice_events row data-tables-4 appends (audit, added 2026-12-10):
  * action netsuite_bill, outcome made / already made / skipped / failed.
+ *
+ * And attach (2026-12-11): { ok, bill_id, drive_item_id, file_name } - when ok and the RESTlet
+ * is set up ($.config.netsuite_restlet_url), the PDF is attached to the bill (sharepoint-1 ...
+ * netsuite-4, then script-3 records it).
  */
 exports.step = function (input) {
   var plan = input.plan || {};
@@ -20,5 +24,6 @@ exports.step = function (input) {
   out.event = { at: now, drive_item_id: String(t.drive_item_id || (row && row.drive_item_id) || ''), file_name: String((row && row.file_name) || ''),
     action: 'netsuite_bill', by: String(t.by || 'on approval'), role: t.by ? 'user' : 'system',
     outcome: outcome, detail: String(out.message || '').slice(0, 500) };
+  out.attach = netsuiteAttachPlan(out.bill, out.event.drive_item_id, out.event.file_name);
   return out;
 };

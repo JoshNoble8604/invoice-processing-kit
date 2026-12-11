@@ -170,7 +170,22 @@ export default function App() {
     if (policy && data && tourPref === "on" && page === "queue" && !openId && rows.length > 0 && !shownThisVisit()) setTour(true);
   }, [policy, data, tourPref, page, openId, rows.length]);
 
-  const current = openId ? invoices.find((i) => i.drive_item_id === openId) ?? null : null;
+  const listed = openId ? invoices.find((i) => i.drive_item_id === openId) ?? null : null;
+  // An archived invoice's row is cut down in the table; its full fields and findings come from
+  // its archive file, loaded when it is opened (FIN-RETAIN, after 90 days).
+  const [archived, setArchived] = useState<{ id: string; fields: any; validation: any; message: string } | null>(null);
+  const archivePath = (listed?.fields as any)?._archived as string | undefined;
+  useEffect(() => {
+    if (!listed || !archivePath || archived?.id === listed.drive_item_id) return;
+    let live = true;
+    postJson<{ ok: boolean; message: string; fields: any; validation: any }>("/archive", { path: archivePath })
+      .then((r) => { if (live) setArchived({ id: listed.drive_item_id, fields: r.ok ? r.fields : null, validation: r.ok ? r.validation : null, message: r.ok ? "" : r.message }); })
+      .catch((e) => { if (live) setArchived({ id: listed.drive_item_id, fields: null, validation: null, message: String(e?.message ?? e) }); });
+    return () => { live = false; };
+  }, [listed, archivePath, archived?.id]);
+  const current = listed && archivePath && archived?.id === listed.drive_item_id && archived.fields
+    ? { ...listed, fields: archived.fields, validation: { ...(archived.validation ?? {}), ...pick(listed.validation, ["decisions", "rejection", "approval", "netsuite"]) } }
+    : listed;
 
   // Upload invoice: for people without the SharePoint New Invoices folder. Each PDF goes into New Invoices and
   // through the same pipeline; the queue refreshes once it has had time to be read.
@@ -298,6 +313,9 @@ export default function App() {
       {sweep && <div className="banner info" role="status">{sweep}</div>}
       {error && <div className="banner error" role="alert">{error}</div>}
       {checkError && <div className="banner error" role="alert">{checkError}</div>}
+      {listed && archivePath && archived?.id === listed.drive_item_id && archived.message && (
+        <div className="banner error" role="alert">This invoice is archived and its full detail could not be loaded: {archived.message}</div>
+      )}
       {policy && !policy.ok && !showPolicy && (
         <div className="banner error" role="alert">
           Approvals are stopped: the approval policy failed its check ({policy.problem}){" "}
@@ -507,4 +525,11 @@ function Tile({ value, label, tone, onClick }: { value: number | string; label: 
   return onClick
     ? <button className="tile" onClick={onClick}>{body}</button>
     : <div className="tile">{body}</div>;
+}
+
+/** The named keys of an object that are set. */
+function pick(o: any, keys: string[]): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const k of keys) if (o && o[k] !== undefined) out[k] = o[k];
+  return out;
 }

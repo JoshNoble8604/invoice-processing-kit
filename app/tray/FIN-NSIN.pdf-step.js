@@ -1,11 +1,11 @@
 /* ===================================================================
  * FIN-NSIN script-4 "Is it a PDF" - hand-written. Paste BELOW the generated FIN-NSIN block.
  *
- * Input: record $.steps.netsuite-soap-1.record (the file record; content is base64).
- * ok only when the content is a PDF ("%PDF-" is "JVBERi0" in base64): nothing else goes to New Invoices.
+ * Inputs (script variables; Current Run storage, cleared for each file):
+ *   reply   $.steps.storage-12.value   the RESTlet's get_file reply, when netsuite_restlet_url is set
+ *   record  $.steps.storage-13.value   the SOAP file record, the fallback when it is not
+ * ok only when the content is a PDF: nothing else goes to New Invoices (netsuiteFileContent).
  * =================================================================== */
 exports.step = function (input) {
-  var r = input.record || {};
-  var c = typeof r.content === 'string' ? r.content.replace(/\s+/g, '') : '';
-  return { ok: c.indexOf('JVBERi0') === 0, content: c, why: c ? 'NetSuite gave a file that is not a PDF' : 'NetSuite gave no file content' };
+  return netsuiteFileContent(input.reply || null, input.record || null);
 };

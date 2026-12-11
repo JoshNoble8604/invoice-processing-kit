@@ -10,7 +10,7 @@
  * already happened twice in this build and both times was found by accident. Change
  * the rule in lib/validation.js, run the tests, regenerate, paste.
  *
- * Included: suiteqlRows, NETSUITE_INTAKE_COLUMNS, NETSUITE_INTAKE_DEFAULTS, netsuiteIntakeSql, netsuiteIntakeName, netsuiteIntakePlan, netsuiteIntakeRow
+ * Included: suiteqlRows, NETSUITE_INTAKE_COLUMNS, NETSUITE_INTAKE_DEFAULTS, netsuiteIntakeSql, netsuiteIntakeName, netsuiteIntakePlan, NETSUITE_RESTLET_VERSION, netsuiteFileContent, netsuiteIntakeRow
  * =================================================================== */
 /** Rows as SuiteQL returns them (an array, or { items }). */
 function suiteqlRows(v) {
@@ -19,15 +19,6 @@ function suiteqlRows(v) {
   return [];
 }
 
-/**
- * FIN-RETAIN, monthly (C4, agreed 2026-12-10: keep 7 years, then archive, never delete). Every
- * invoice_extractions row of an invoice whose NEWEST row was processed more than `years` ago and
- * is settled (not pending or awaiting approval) is written to SharePoint as
- * "Invoice Archive/<year>/<drive_item_id>-row<id>.json", and only then removed from the table
- * (the workflow deletes a row only when its file was written). An open invoice is never archived,
- * however old. At most `limit` rows a run, oldest first, so a run stays short.
- * Returns { archive: [{ row_id, path, content }], due, held_open }.
- */
 /* ----- NetSuite intake (FIN-NSIN, added 2026-12-10) -----
  * Invoices that arrive on a NetSuite ticket: email capture makes a support case and files the
  * PDF in the File Cabinet (by default "Attachments Received", folder -10). FIN-NSIN asks NetSuite
@@ -86,6 +77,35 @@ function netsuiteIntakePlan(rows, taken, opts) {
   });
   fresh.sort(function (a, b) { return Number(a.file_id) - Number(b.file_id); });
   return { take: fresh.slice(0, cap), skipped: skipped, waiting: Math.max(0, fresh.length - cap) };
+}
+
+/**
+ * The NetSuite RESTlet this build speaks to (netsuite/invoice-restlet). Its replies carry their
+ * version; a different MAJOR version is refused, so a changed RESTlet cannot be half-understood.
+ */
+var NETSUITE_RESTLET_VERSION = '1.0.0';
+
+/**
+ * FIN-NSIN: the file's content, from whichever way it was fetched. reply: the RESTlet's get_file
+ * reply (when netsuite_restlet_url is set); record: the SOAP file record (the fallback). Only a
+ * PDF counts ("%PDF-" is "JVBERi0" in base64); anything else is refused with why.
+ * Returns { ok, content, via, why }.
+ */
+function netsuiteFileContent(reply, record) {
+  var r = reply && typeof reply === 'string' ? (function () { try { return JSON.parse(reply); } catch (e) { return { ok: false, error: 'The RESTlet did not reply with JSON' }; } })() : reply;
+  var via = r ? 'restlet' : 'soap', c = '';
+  if (r) {
+    if (r.ok !== true) { return { ok: false, content: '', via: via, why: 'The RESTlet refused: ' + String(r.error || 'no reason given').slice(0, 300) }; }
+    var want = NETSUITE_RESTLET_VERSION.split('.')[0], have = String(r.version || '').split('.')[0];
+    if (have !== want) { return { ok: false, content: '', via: via, why: 'The RESTlet is version ' + (r.version || 'unknown') + '; this build needs ' + want + '.x. Deploy netsuite/invoice-restlet from this release.' }; }
+    c = typeof r.content_base64 === 'string' ? r.content_base64 : '';
+  } else if (record && typeof record === 'object') {
+    c = typeof record.content === 'string' ? record.content : '';
+  }
+  c = c.replace(/\s+/g, '');
+  if (!c) { return { ok: false, content: '', via: via, why: 'NetSuite gave no file content' }; }
+  if (c.indexOf('JVBERi0') !== 0) { return { ok: false, content: '', via: via, why: 'NetSuite gave a file that is not a PDF' }; }
+  return { ok: true, content: c, via: via, why: '' };
 }
 
 /** The netsuite_intake row for one file's outcome (taken / failed / skipped), as data-tables create_row properties. */

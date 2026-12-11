@@ -1,6 +1,7 @@
 import { defineSchedule } from "@trayai/helix-sdk";
 import { alertsFor, limitsFrom, logNew, postNew } from "../../lib/alerts";
 import { readSnapshot } from "../../lib/snapshot";
+import { signingKey } from "../../lib/signing";
 
 // Every 30 minutes, whether or not anyone has the app open: read the queue, the policy, the
 // field settings and the inbox; log each new alert once as an error (helix logs --errors) and
@@ -9,6 +10,10 @@ import { readSnapshot } from "../../lib/snapshot";
 export default defineSchedule({
   cron: "*/30 * * * *",
   handler: async (ctx) => {
+    // The public half of the app's FIN-API signing key, so the release script can read it from
+    // the logs (helix logs --search "App signing key") and put it in app_signing_keys. Not a secret.
+    const key = await signingKey(ctx.kv() as any);
+    ctx.log.info("App signing key", { kid: key.kid, public_key: key.public_key });
     const snap = await readSnapshot(ctx as any);
     const alerts = alertsFor(snap, limitsFrom(ctx.config));
     const fresh = await logNew(ctx.kv(), ctx.log, alerts);

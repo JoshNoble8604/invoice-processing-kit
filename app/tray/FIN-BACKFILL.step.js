@@ -13,7 +13,7 @@
  * the file may be moved (files named "TEST - *" are reported but never moved).
  * =================================================================== */
 exports.step = function (input) {
-  var PROCESSED = '<processed_folder_id>';
+  var PROCESSED = sharepointPlaces(input, ['processed_folder_id']).processed_folder_id;
   var C = { drive: '9WE8YL-EPJAO3', file: 'WWO2NY-WRVEGO', summary: 'MYO6LG-5WW64X',
     validation: 'OZLW2E-6OGXGW', state: 'NGVEEZ-QZYAXK' };
   var L = { drive: 'WWW3Y4-NLPWYN', note: 'Y8WPVW-K8JZQV' };

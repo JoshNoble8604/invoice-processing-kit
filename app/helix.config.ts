@@ -36,6 +36,8 @@ export default defineConfig({
   // Configuration data.
   config: {
     driveId: "<sharepoint_drive_id>",
+    // The Invoice Archive folder (archive_folder_id): opening an archived invoice reads its file here.
+    archiveFolderId: "<archive_folder_id>",
     inboxFolderId: "<inbox_folder_id>",
     // WIP and Processed: the invoice viewer reads only from the pipeline's folders.
     wipFolderId: "<wip_folder_id>",

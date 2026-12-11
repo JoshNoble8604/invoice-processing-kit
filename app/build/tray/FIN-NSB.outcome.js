@@ -10,7 +10,7 @@
  * already happened twice in this build and both times was found by accident. Change
  * the rule in lib/validation.js, run the tests, regenerate, paste.
  *
- * Included: parseMoney, suiteqlRows, netsuiteErrorText, netsuiteBillOutcome
+ * Included: parseMoney, suiteqlRows, netsuiteErrorText, netsuiteBillOutcome, netsuiteAttachPlan
  * =================================================================== */
 /** '$2,447.91', '£1,200.00', '(150.00)', '-1,889.57', 1200 -> number, or null. */
 function parseMoney(v) {
@@ -78,4 +78,21 @@ function netsuiteBillOutcome(plan, before, after, post, now, row) {
     validation_json: JSON.stringify(validation),
     message: shown.id ? 'NetSuite bill ' + (shown.number || shown.id) + (shown.status ? ' (' + shown.status + ')' : '') : 'not posted to NetSuite: ' + shown.error
   };
+}
+
+/**
+ * FIN-NSB: attach the invoice PDF to its vendor bill, through the RESTlet (attach_to_bill).
+ * The name is what the File Cabinet keeps: the invoice's own file name, made unique by its
+ * SharePoint id (the RESTlet reuses a file of the same name, so a retry never attaches twice).
+ * Returns { ok, bill_id, drive_item_id, file_name } - ok only when a bill exists and the
+ * invoice's file is known.
+ */
+function netsuiteAttachPlan(bill, driveItemId, fileName) {
+  var id = bill && bill.id ? String(bill.id) : '';
+  var item = String(driveItemId || '').replace(/[^A-Za-z0-9_-]/g, '');
+  var base = String(fileName || '').split(/[\\/]/).pop().replace(/[\\/:*?"<>|#%\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').trim();
+  var stem = base.replace(/\.pdf$/i, '').trim() || 'invoice';
+  var tail = item ? ' (' + item.slice(-10) + ')' : '';
+  var name = stem.slice(0, 170 - tail.length).trim() + tail + '.pdf';
+  return { ok: !!(id && item), bill_id: id, drive_item_id: item, file_name: name };
 }

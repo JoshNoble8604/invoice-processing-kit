@@ -48,7 +48,15 @@ const OUT_DIR = join(ROOT, 'build', 'tray');
  * The names are the steps as they exist in the Tray project, so a reader can go from a
  * bundle to the thing that runs it without guessing.
  */
-const BUNDLES = {  'WF-I.script-1': {
+const BUNDLES = {  'FIN-0.claim': {
+    what: 'Which files to pick up from New Invoices, from the drive and folders in the Configuration data',
+    needs: ['sharepointPlaces'],
+  },
+  'FIN-BACKFILL.parent': {
+    what: 'Is the file looked up in the Processed folder named in the Configuration data',
+    needs: ['sharepointPlaces'],
+  },
+  'WF-I.script-1': {
     what: 'Validate and route a vendor invoice — arithmetic, checksums, payable or not',
     needs: ['shapeInvoiceRecord', 'needsAmountsRetry', 'amountsGapHint', 'AMOUNT_FIELDS', 'withTextLayer', 'applyLearnedFixes'],
   },
@@ -58,11 +66,11 @@ const BUNDLES = {  'WF-I.script-1': {
   },
   'FIN-P.recheck': {
     what: 'After writing, hold this invoice if a copy was written first',
-    needs: ['recheckAfterWrite'],
+    needs: ['sharepointPlaces', 'recheckAfterWrite'],
   },
   'FIN-BACKFILL': {
     what: 'Re-check invoices already on file, as if the prior check and the approval limits had always existed',
-    needs: ['backfillPriorFindings', 'backfillApprovalLimits'],
+    needs: ['sharepointPlaces', 'backfillPriorFindings', 'backfillApprovalLimits'],
   },
   'FIN-P.prior-findings': {
     what: 'Check an extracted invoice against what is already on file — duplicates, paid, bank change',
@@ -74,11 +82,11 @@ const BUNDLES = {  'WF-I.script-1': {
   },
   'FIN-NSIN': {
     what: 'Which NetSuite ticket PDFs to take into New Invoices, and the intake row for each',
-    needs: ['netsuiteIntakeSql', 'netsuiteIntakePlan', 'netsuiteIntakeRow', 'suiteqlRows'],
+    needs: ['netsuiteIntakeSql', 'netsuiteIntakePlan', 'netsuiteIntakeRow', 'suiteqlRows', 'netsuiteFileContent', 'NETSUITE_RESTLET_VERSION'],
   },
   'FIN-RETAIN': {
-    what: 'Which invoice rows are past seven years and settled, to archive',
-    needs: ['retentionPlan'],
+    what: 'Which settled invoice rows to archive after 90 days, and which archived rows are past seven years',
+    needs: ['archivePlan', 'ARCHIVE_AFTER_DAYS'],
   },
   'FIN-REJECT.brief': {
     what: 'The brief for drafting a rejected invoice\'s follow-up (never bank details)',
@@ -98,11 +106,15 @@ const BUNDLES = {  'WF-I.script-1': {
   },
   'FIN-NSB.outcome': {
     what: 'Record the NetSuite vendor bill made for an invoice, or why none was',
-    needs: ['netsuiteBillOutcome'],
+    needs: ['netsuiteBillOutcome', 'netsuiteAttachPlan'],
+  },
+  'FIN-NSB.attach': {
+    what: 'Record attaching the invoice PDF to its NetSuite vendor bill',
+    needs: ['netsuiteAttachEvent', 'NETSUITE_RESTLET_VERSION', 'netsuiteErrorText'],
   },
   'FIN-P.field-boxes': {
     what: 'Shape the extraction for the table, with where each field was printed',
-    needs: ['invoiceFieldBoxes', 'pageWords', 'fitFieldsToCell', 'evidenceRecord'],
+    needs: ['sharepointPlaces', 'invoiceFieldBoxes', 'pageWords', 'fitFieldsToCell', 'evidenceRecord'],
   },
   'FIN-BOXES-ONE': {
     what: 'Add field boxes and page words to an invoice read before they were kept',
@@ -110,16 +122,16 @@ const BUNDLES = {  'WF-I.script-1': {
   },
   'FIN-API.decide-plan': {
     what: 'Plan the write-back of a reviewer\'s decision, with the summary its corrections give',
-    needs: ['reviseAfterReview', 'fitFieldsToCell', 'readApprovalPolicy', 'readApprovalLimits', 'limitsWithRules', 'RULE_SOFTENABLE', 'roleOf', 'gateFindings', 'decisionGate', 'rejectionRecord', 'mayResolveRejection', 'REJECT_MIN_NOTE'],
+    needs: ['sharepointPlaces', 'reviseAfterReview', 'fitFieldsToCell', 'readApprovalPolicy', 'readApprovalLimits', 'limitsWithRules', 'RULE_SOFTENABLE', 'roleOf', 'gateFindings', 'decisionGate', 'rejectionRecord', 'mayResolveRejection', 'REJECT_MIN_NOTE'],
   },
   'FIN-API.reread-decide': {
     what: 'Read an invoice again, start a failed file again, or refuse, from the invoice rows and the invoice log',
-    needs: ['rereadDecide'],
+    needs: ['sharepointPlaces', 'rereadDecide'],
   },
   'FIN-API.read-action': {
     what: 'Read which versions of the approval policy and the field settings are in force, and plan new ones an admin saves',
     needs: ['readPolicyVersions', 'planPolicySave', 'policyView', 'readApprovalLimits',
-      'readFieldSettings', 'planFieldSettingsSave', 'fieldSettingsView', 'settingsRules', 'rereadRequest'],
+      'readFieldSettings', 'planFieldSettingsSave', 'fieldSettingsView', 'settingsRules', 'rereadRequest', 'verifySignedRequest'],
   },
   'WF-I.script-2': {
     what: 'Check the field settings admins saved, and tell the model about their fields',

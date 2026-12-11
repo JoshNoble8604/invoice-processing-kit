@@ -3,9 +3,11 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
 import * as rules from "../lib/validation.js";
+import { signedStepInput, PLACES } from "./_signed";
 
 // The approval policy kept as numbered versions in a data table, with a fingerprint chain and
 // the last save remembered in workflow storage. Anything that does not add up stops approvals.
+const placed = (i: any) => (i && typeof i === "object" ? { ...PLACES, ...i } : i);
 const v: any = rules;
 const settings = JSON.stringify({ admins: ["glass"], approvers: [], reviewers: "*" });
 const at = (n: number) => `2026-12-03T10:0${n}:00.000Z`;
@@ -122,7 +124,7 @@ describe("FIN-API script-1 with the policy", () => {
     const sandbox: Record<string, any> = { exports: {} };
     vm.createContext(sandbox);
     new vm.Script(block + "\n\n" + step).runInContext(sandbox);
-    return sandbox.exports.step(input);
+    return sandbox.exports.step(placed(signedStepInput(input)));
   };
   const PC = ["Y8QLGN-KYWAGX", "KAL5Y2-625X4B", "NGWDGV-D8EBGL", "KANY8B-GGWLZ2", "KG52KV-GW2452", "NN3YDL-3Q6OJ8", "YK6J6D-BKOA5J"];
   const asTable = (cells: Record<string, string>, id: number) => ({ id: String(id), properties: Object.fromEntries(PC.map((c, i) => [c, Object.values(cells)[i]])) });

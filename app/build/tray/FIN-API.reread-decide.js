@@ -10,7 +10,7 @@
  * already happened twice in this build and both times was found by accident. Change
  * the rule in lib/validation.js, run the tests, regenerate, paste.
  *
- * Included: LINES_REVIEW_FIELD, DOCUMENT_KIND_FIELD, REREAD_OPEN_STATES, rereadTouched, replaceFromReread, rereadRequest, rereadDecide, CUSTOM_PREFIX
+ * Included: LINES_REVIEW_FIELD, DOCUMENT_KIND_FIELD, REREAD_OPEN_STATES, rereadTouched, replaceFromReread, rereadRequest, rereadDecide, CUSTOM_PREFIX, SHAREPOINT_PLACE_KEYS, sharepointPlaces
  * =================================================================== */
 /** Where FIN-API records that a person corrected the line items: { by, v, was }, each { count, sum }. */
 var LINES_REVIEW_FIELD = 'Inv_Line_Items_Review';
@@ -112,7 +112,7 @@ function rereadRequest(state, user, driveItemId, fileName, rules, now) {
  * restart). Anything else is refused: a settled invoice, a file in progress, one not on file.
  * req is rereadRequest's answer; a refused request stays refused.
  */
-function rereadDecide(req, extRows, ledgerRows, now) {
+function rereadDecide(req, extRows, ledgerRows, now, places) {
   var X = { drive: '9WE8YL-EPJAO3', state: 'NGVEEZ-QZYAXK', at: 'W2WWD3-ZPLB2B' };
   var L = { drive: 'WWW3Y4-NLPWYN', status: 'YKBB5Y-NY5WDG', at: 'KXYQDV-V65XZB' };
   var r = req && typeof req === 'object' ? req : { ok: false, message: 'No request.', event: null };
@@ -145,11 +145,33 @@ function rereadDecide(req, extRows, ledgerRows, now) {
     ev.detail = JSON.stringify({ mode: 'restart' });
     return { ok: true, mode: 'restart',
       message: 'Starting it again: the PDF goes back to New Invoices and is read from the start, OCR included. It appears in the queue in a few minutes.',
-      call: null, restart: { drive_item_id: d, graph_endpoint: '/drives/<sharepoint_drive_id>/items/' + encodeURIComponent(d) + '?$select=id,name,parentReference',
-        target_folder_id: '<inbox_folder_id>' }, event: ev };
+      call: null, restart: { drive_item_id: d, graph_endpoint: '/drives/' + places.sharepoint_drive_id + '/items/' + encodeURIComponent(d) + '?$select=id,name,parentReference',
+        target_folder_id: places.inbox_folder_id }, event: ev };
   }
   return refuse(led ? 'This file is ' + (ls || 'being processed') + ', not failed, so it is left alone.' : 'This invoice is not on file.');
 }
 
 /** The stored name of a custom field: Custom_<key>. */
 var CUSTOM_PREFIX = 'Custom_';
+
+/** The Configuration data keys naming the SharePoint drive and folders the pipeline uses. */
+var SHAREPOINT_PLACE_KEYS = ['sharepoint_drive_id', 'inbox_folder_id', 'wip_folder_id', 'processed_folder_id',
+  'exceptions_folder_id', 'evidence_folder_id'];
+
+/**
+ * The SharePoint drive and folders a step needs, from the step's input (each is a script
+ * variable set to $.config.<key>). Until 2026-12-11 they were literals in every script, so a
+ * copy of the project (staging, a customer's) worked on production's folders. Fails closed:
+ * a step that is missing one throws rather than guess, because a wrong folder moves real
+ * invoices.
+ */
+function sharepointPlaces(input, keys) {
+  var out = {};
+  var missing = [];
+  (keys || SHAREPOINT_PLACE_KEYS).forEach(function (k) {
+    var v = input && typeof input[k] === 'string' ? input[k].trim() : '';
+    if (!v || v.indexOf('{') !== -1) missing.push(k); else out[k] = v;
+  });
+  if (missing.length) throw new Error('This step needs ' + missing.join(', ') + ' in the project Configuration data.');
+  return out;
+}

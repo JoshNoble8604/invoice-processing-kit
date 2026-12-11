@@ -282,6 +282,70 @@ describe("retentionPlan (FIN-RETAIN, 7 years then archive)", () => {
   });
 });
 
+describe("archivePlan (FIN-RETAIN daily: archive after 90 days, delete archived rows after 7 years)", () => {
+  const fields = JSON.stringify({
+    Inv_Vendor_Name: { v: "Acme", c: 0.99, bb: { page: 1, left: 0.1, top: 0.1, width: 0.2, height: 0.05 }, by: "human", was: "Acme Inc" },
+    Inv_Total: { v: 120, c: 0.97, bb: { page: 1, left: 0.5, top: 0.8, width: 0.1, height: 0.03 } },
+    line_items: [{ description: "Widgets", quantity: 2, unit_price: 60, amount: 120, bb: { page: 1 } }],
+  });
+  const r = (id: number, drive: string, at: string, state: string, extra: Record<string, string> = {}) => ({ id: String(id), properties: {
+    "9WE8YL-EPJAO3": drive, "W2WWD3-ZPLB2B": at, "NGVEEZ-QZYAXK": state, "WWO2NY-WRVEGO": drive + ".pdf", "MYO6LG-5WW64X": "{\"total\":120}",
+    "KA4QOA-PX5KWB": fields, "OZLW2E-6OGXGW": JSON.stringify({ errors: [{ code: "X", field: "f", message: "long text" }], decisions: [{ by: "u" }] }), ...extra } });
+  const now = "2027-06-01T00:00:00Z";
+
+  it("archives a settled invoice 90 days after its newest row, and cuts the row down", () => {
+    const p = v.archivePlan([[r(1, "A", "2027-01-01T00:00:00Z", "approved"), r(2, "B", "2027-05-01T00:00:00Z", "approved")]], now);
+    expect(p.archive.map((a: any) => a.row_id)).toEqual(["1"]);
+    const a = p.archive[0];
+    expect(a.path).toBe("Invoice Archive/2027/A-row1.json");
+    expect(JSON.parse(a.content)).toMatchObject({ row_id: "1", fields_json: fields });
+    const f = JSON.parse(a.fields_json);
+    expect(f._archived).toBe(a.path);
+    expect(f.Inv_Vendor_Name).toEqual({ v: "Acme", by: "human", was: "Acme Inc" });
+    expect(f.Inv_Total).toEqual({ v: 120 });
+    expect(f.line_items).toEqual([{ description: "Widgets", quantity: 2, unit_price: 60, amount: 120 }]);
+    const val = JSON.parse(a.validation_json);
+    expect(val).toEqual({ _archived: a.path, decisions: [{ by: "u" }], errors: [{ code: "X", field: "f" }] });
+    expect(a.fields_json.length).toBeLessThan(fields.length);
+  });
+
+  it("keeps what the checks against invoices on file and the learning read", () => {
+    const a = v.archivePlan([[r(1, "A", "2027-01-01T00:00:00Z", "approved")]], now).archive[0];
+    const before = v.listedRow(r(1, "A", "2027-01-01T00:00:00Z", "approved"));
+    const after = v.listedRow(r(1, "A", "2027-01-01T00:00:00Z", "approved", { "KA4QOA-PX5KWB": a.fields_json, "OZLW2E-6OGXGW": a.validation_json }));
+    expect(after.summary_json).toBe(before.summary_json);
+    expect(after.party).toEqual(before.party);
+    expect(after.review_state).toBe("approved");
+  });
+
+  it("never archives an open invoice or one with an open rejection, and does not archive twice", () => {
+    const rej = JSON.stringify({ rejection: { status: "open" } });
+    const p = v.archivePlan([[r(1, "A", "2026-01-01T00:00:00Z", "pending"), r(2, "B", "2026-01-01T00:00:00Z", "rejected", { "OZLW2E-6OGXGW": rej }),
+      r(3, "C", "2026-01-01T00:00:00Z", "approved", { "KA4QOA-PX5KWB": "{\"_archived\":\"x\"}" })]], now);
+    expect(p.archive).toEqual([]);
+    expect(p.held_open).toBe(2);
+    expect(p.expire).toEqual([]);
+  });
+
+  it("deletes archived rows only after seven years", () => {
+    const archived = { "KA4QOA-PX5KWB": "{\"_archived\":\"Invoice Archive/2019/C-row3.json\"}" };
+    const p = v.archivePlan([[r(3, "C", "2019-01-01T00:00:00Z", "approved", archived), r(4, "D", "2019-01-01T00:00:00Z", "approved")]], now);
+    expect(p.expire).toEqual(["3"]);
+    expect(p.archive.map((a: any) => a.row_id)).toEqual(["4"]);
+  });
+
+  it("takes the limit oldest first and says there is more", () => {
+    const p = v.archivePlan([[r(5, "E", "2026-02-01T00:00:00Z", "filed"), r(4, "D", "2026-01-01T00:00:00Z", "filed")]], now, { limit: 1 });
+    expect(p.archive.map((a: any) => a.row_id)).toEqual(["4"]);
+    expect(p.more).toBe(true);
+  });
+
+  it("only lets the app read archive files", () => {
+    expect(v.isArchivePath("Invoice Archive/2027/A_b-1-row12.json")).toBe(true);
+    for (const bad of ["Invoice Archive/../x.json", "New Invoices/a.pdf", "Invoice Archive/2027/a.json", "Invoice Archive/2027/a-row1.json?x"]) expect(v.isArchivePath(bad)).toBe(false);
+  });
+});
+
 describe("FIN-REJECT: drafting a rejected invoice's follow-up", () => {
   const row = (rej: any, state = "rejected") => ({ row_id: "1", drive_item_id: "d", file_name: "inv.pdf", review_state: state,
     summary: { vendor_name: "Acme Ltd", invoice_number: "A-1", total: 120, currency: "GBP", bank_ref: "acct:12345678" },
@@ -343,5 +407,62 @@ describe("FIN-NSIN: invoices from NetSuite tickets", () => {
     expect(by[C.drive_item_id]).toBe("DRIVE1");
     expect(by[C.outcome]).toBe("taken");
     expect(props).toHaveLength(8);
+  });
+});
+
+describe("NetSuite file content (FIN-NSIN, RESTlet or SOAP)", () => {
+  const pdf = "JVBERi0xLjQK" + "A".repeat(20);
+  it("takes the RESTlet's PDF when its major version matches", () => {
+    const r = v.netsuiteFileContent({ ok: true, version: "1.2.0", content_base64: pdf }, null);
+    expect(r).toMatchObject({ ok: true, via: "restlet", content: pdf });
+  });
+  it("refuses a RESTlet of another major version, and says which to deploy", () => {
+    const r = v.netsuiteFileContent({ ok: true, version: "2.0.0", content_base64: pdf }, null);
+    expect(r.ok).toBe(false);
+    expect(r.why).toMatch(/version 2\.0\.0.*needs 1\.x/);
+    expect(v.netsuiteFileContent({ ok: true, content_base64: pdf }, null).ok).toBe(false);
+  });
+  it("passes on the RESTlet's own refusal", () => {
+    expect(v.netsuiteFileContent({ ok: false, error: "File 7 is not in an invoice folder." }, null).why).toMatch(/not in an invoice folder/);
+    expect(v.netsuiteFileContent("<html>", null).why).toMatch(/JSON/);
+  });
+  it("falls back to the SOAP record, and only a PDF counts", () => {
+    expect(v.netsuiteFileContent(null, { content: pdf.slice(0, 10) + "\n" + pdf.slice(10) })).toMatchObject({ ok: true, via: "soap", content: pdf });
+    expect(v.netsuiteFileContent(null, { content: "UEsDBA==" }).why).toMatch(/not a PDF/);
+    expect(v.netsuiteFileContent(null, null).why).toMatch(/no file content/);
+  });
+  it("the RESTlet in the repo is the version this build expects", async () => {
+    const { readFileSync } = await import("node:fs");
+    const src = readFileSync(new URL("../netsuite/invoice-restlet/src/FileCabinet/SuiteScripts/TrayInvoiceProcessing/invoice_restlet.js", import.meta.url), "utf8");
+    expect(src).toContain(`const VERSION = '${v.NETSUITE_RESTLET_VERSION}';`);
+    expect(src.match(/version: VERSION/g)?.length).toBe(3); // GET, get_file, attach_to_bill
+  });
+});
+
+describe("Attaching the invoice PDF to its bill (FIN-NSB, RESTlet)", () => {
+  it("plans an attach only when a bill exists and the invoice's file is known", () => {
+    const p = v.netsuiteAttachPlan({ id: "4412" }, "01VOMRFFNHRIKJGYNIMJCJX747OJUPUQU6", "Acme INV-77.pdf");
+    expect(p).toEqual({ ok: true, bill_id: "4412", drive_item_id: "01VOMRFFNHRIKJGYNIMJCJX747OJUPUQU6", file_name: "Acme INV-77 (47OJUPUQU6).pdf" });
+    expect(v.netsuiteAttachPlan({ error: "x" }, "01ABC", "a.pdf").ok).toBe(false);
+    expect(v.netsuiteAttachPlan({ id: "1" }, "", "a.pdf").ok).toBe(false);
+  });
+  it("names the file safely, and within NetSuite's length", () => {
+    const p = v.netsuiteAttachPlan({ id: "1" }, "01X", 'a/b\\c:"d"*?.PDF');
+    expect(p.file_name).toBe("c d (01X).pdf");
+    expect(v.netsuiteAttachPlan({ id: "1" }, "01X", "x".repeat(400) + ".pdf").file_name.length).toBeLessThanOrEqual(174);
+    expect(v.netsuiteAttachPlan({ id: "1" }, "01X", "").file_name).toBe("invoice (01X).pdf");
+  });
+  const ev = { drive_item_id: "01X", file_name: "a.pdf", by: "u1", role: "user" };
+  const at = { bill_id: "4412", drive_item_id: "01X", file_name: "a (01X).pdf" };
+  it("records attached, with the bill and file", () => {
+    const e = v.netsuiteAttachEvent({ ok: true, version: "1.0.0", file_id: "903" }, ev, at, "2026-12-11T00:00:00Z");
+    expect(e).toMatchObject({ action: "netsuite_attach", outcome: "attached", by: "u1", role: "user", drive_item_id: "01X" });
+    expect(e.detail).toMatch(/bill 4412 .*file 903/);
+  });
+  it("records failed for a refusal, an error, or another RESTlet version", () => {
+    expect(v.netsuiteAttachEvent({ ok: false, error: "No folder is set" }, ev, at).detail).toMatch(/No folder is set/);
+    expect(v.netsuiteAttachEvent({ ok: true, version: "2.0.0", file_id: "1" }, ev, at).outcome).toBe("failed");
+    expect(v.netsuiteAttachEvent(null, ev, at).detail).toMatch(/did not reply/);
+    expect(v.netsuiteAttachEvent({ response: { body: { title: "Forbidden" } } }, ev, at).detail).toMatch(/Forbidden/);
   });
 });

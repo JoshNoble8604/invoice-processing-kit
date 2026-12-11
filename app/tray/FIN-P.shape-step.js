@@ -24,8 +24,9 @@
  * goes into the Evidence file as line_items, so the review app can still show them all.
  * =================================================================== */
 exports.step = function (input) {
-  var PROCESSED = '<processed_folder_id>';
-  var EXCEPTIONS = '<exceptions_folder_id>';
+  var SP = sharepointPlaces(input, ['processed_folder_id', 'exceptions_folder_id']);
+  var PROCESSED = SP.processed_folder_id;
+  var EXCEPTIONS = SP.exceptions_folder_id;
   var r = input.r;
   if (!r || typeof r !== 'object' || (!r.review_state && !r.route)) {
     throw new Error('WF-I returned no review_state or route: ' + String(JSON.stringify(r)).slice(0, 300));

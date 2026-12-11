@@ -10,7 +10,7 @@
  * already happened twice in this build and both times was found by accident. Change
  * the rule in lib/validation.js, run the tests, regenerate, paste.
  *
- * Included: normaliseWord, DEFAULT_FLOOR, readFloor, MONEY_TOLERANCE, classifyVariance, SIGN_AGNOSTIC_TOTALS, totalsDiffer, parseMoney, CURRENCY_SYMBOLS, DOLLAR_COUNTRIES, currencyCode, round2, invoiceLineBalances, invoiceTotalsFindings, taxRateFinding, MONTHS, isoDate, parseInvoiceDate, termsDays, dueDateFinding, ukVatValid, ibanValid, sortCodeValid, abaRoutingValid, companyKey, vendorIsCustomer, COMPANY_SUFFIX, billedToOtherCompany, invoiceKey, INVOICE_REQUIRED, NOT_PAYABLE_KINDS, NOT_A_BILL_KINDS, totalsCheckable, invoiceChecksRun, validateInvoice, invoiceBankRef, INVOICE_FIELDS, DEFAULT_AUTO_APPROVE_LIMITS, isUnitedStates, readApprovalLimits, readNumberSetting, PAYMENT_KINDS, LINES_REVIEW_FIELD, DOCUMENT_KIND_FIELD, DOCUMENT_KINDS, reviseAfterReview, evidenceWords, round4, unionBox, locateField, addressPartAccept, invoiceFieldBoxes, CELL_MAX_CHARS, fitFieldsToCell, REREAD_OPEN_STATES, REREAD_SETTLES, rereadTouched, replaceFromReread, rereadReplacePlan, ROLE_RANK, PAYMENT_FIELDS, BANK_HOLDS, AMOUNT_HOLDS, OVERRIDE_REASON_MIN, readApprovalPolicy, RECHECK_SETTLES, gateFindings, roleOf, touchedPayment, standingApprovals, approvalsNeeded, bankVerifiedBy, decisionGate, REJECT_MIN_NOTE, REJECT_REASONS, rejectReason, rejectionRecord, mayResolveRejection, CUSTOM_PREFIX, RULE_SOFTENABLE, RULE_CHECK_OF, limitsWithRules, applyWarnOnly
+ * Included: normaliseWord, DEFAULT_FLOOR, readFloor, MONEY_TOLERANCE, classifyVariance, SIGN_AGNOSTIC_TOTALS, totalsDiffer, parseMoney, CURRENCY_SYMBOLS, DOLLAR_COUNTRIES, currencyCode, round2, invoiceLineBalances, invoiceTotalsFindings, taxRateFinding, MONTHS, isoDate, parseInvoiceDate, termsDays, dueDateFinding, ukVatValid, ibanValid, sortCodeValid, abaRoutingValid, companyKey, vendorIsCustomer, COMPANY_SUFFIX, billedToOtherCompany, invoiceKey, INVOICE_REQUIRED, NOT_PAYABLE_KINDS, NOT_A_BILL_KINDS, totalsCheckable, invoiceChecksRun, validateInvoice, invoiceBankRef, INVOICE_FIELDS, DEFAULT_AUTO_APPROVE_LIMITS, isUnitedStates, readApprovalLimits, readNumberSetting, PAYMENT_KINDS, LINES_REVIEW_FIELD, DOCUMENT_KIND_FIELD, DOCUMENT_KINDS, reviseAfterReview, evidenceWords, round4, unionBox, locateField, addressPartAccept, invoiceFieldBoxes, CELL_MAX_CHARS, fitFieldsToCell, REREAD_OPEN_STATES, REREAD_SETTLES, rereadTouched, replaceFromReread, rereadReplacePlan, ROLE_RANK, PAYMENT_FIELDS, BANK_HOLDS, AMOUNT_HOLDS, OVERRIDE_REASON_MIN, readApprovalPolicy, RECHECK_SETTLES, gateFindings, roleOf, touchedPayment, standingApprovals, approvalsNeeded, bankVerifiedBy, decisionGate, REJECT_MIN_NOTE, REJECT_REASONS, rejectReason, rejectionRecord, mayResolveRejection, CUSTOM_PREFIX, RULE_SOFTENABLE, RULE_CHECK_OF, limitsWithRules, applyWarnOnly, SHAREPOINT_PLACE_KEYS, sharepointPlaces
  * =================================================================== */
 function normaliseWord(w) { return String(w).toLowerCase().replace(/[^a-z0-9]/g, ''); }
 
@@ -1633,4 +1633,26 @@ function applyWarnOnly(v, rules) {
     : lowReq.length ? 'Low read confidence on ' + lowReq.map(function (l) { return String(l.field).replace(/_/g, ' '); }).join(', ') : null;
   if (!blocking && v.route === 'needs_review') { v.route = v.payable === false ? 'filed' : 'auto_approved'; }
   return v;
+}
+
+/** The Configuration data keys naming the SharePoint drive and folders the pipeline uses. */
+var SHAREPOINT_PLACE_KEYS = ['sharepoint_drive_id', 'inbox_folder_id', 'wip_folder_id', 'processed_folder_id',
+  'exceptions_folder_id', 'evidence_folder_id'];
+
+/**
+ * The SharePoint drive and folders a step needs, from the step's input (each is a script
+ * variable set to $.config.<key>). Until 2026-12-11 they were literals in every script, so a
+ * copy of the project (staging, a customer's) worked on production's folders. Fails closed:
+ * a step that is missing one throws rather than guess, because a wrong folder moves real
+ * invoices.
+ */
+function sharepointPlaces(input, keys) {
+  var out = {};
+  var missing = [];
+  (keys || SHAREPOINT_PLACE_KEYS).forEach(function (k) {
+    var v = input && typeof input[k] === 'string' ? input[k].trim() : '';
+    if (!v || v.indexOf('{') !== -1) missing.push(k); else out[k] = v;
+  });
+  if (missing.length) throw new Error('This step needs ' + missing.join(', ') + ' in the project Configuration data.');
+  return out;
 }

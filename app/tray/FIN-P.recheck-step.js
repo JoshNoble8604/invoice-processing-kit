@@ -13,8 +13,9 @@
  * and the ledger use, and whether the row just written must be updated.
  * =================================================================== */
 exports.step = function (input) {
-  var PROCESSED = '<processed_folder_id>';
-  var EXCEPTIONS = '<exceptions_folder_id>';
+  var SP = sharepointPlaces(input, ['processed_folder_id', 'exceptions_folder_id']);
+  var PROCESSED = SP.processed_folder_id;
+  var EXCEPTIONS = SP.exceptions_folder_id;
   var first = input.first || {};
   var selfId = input.drive_item_id;
   var selfRow = Number(input.row_id);

@@ -1,5 +1,5 @@
 {
-  "sharepoint_drive_id": "b!\u2026 the document library's drive id",
+  "sharepoint_drive_id": "b!… the document library's drive id",
   "inbox_folder_id": "id of the folder invoices are dropped into (New Invoices)",
   "wip_folder_id": "id of WIP",
   "processed_folder_id": "id of Processed",
@@ -9,5 +9,9 @@
   "auto_approve_limit": "10000",
   "approval_policy": "{\"admins\":[\"<your Helix user id>\"],\"approvers\":[],\"reviewers\":\"*\",\"two_approvers_above\":10}",
   "graph_subscription_id": "",
-  "graph_client_state_sha256": ""
+  "graph_client_state_sha256": "",
+  "app_signing_keys": "{\"<kid from the app log>\":\"<public key from the app log>\"}",
+  "archive_folder_id": "id of Invoice Archive",
+  "archive_after_days": "90",
+  "netsuite_restlet_url": ""
 }

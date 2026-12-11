@@ -10,7 +10,7 @@
  * already happened twice in this build and both times was found by accident. Change
  * the rule in lib/validation.js, run the tests, regenerate, paste.
  *
- * Included: MONEY_TOLERANCE, round2, companyKey, invoiceKey, PAYMENT_KINDS, TRUSTED_STATES, bankTrusted, summaryKey, summaryPaidKeys, keyNumber, keyVendor, nearDuplicate, priorFindings, applyPriorFindings, recheckAfterWrite, LOOKALIKE, foldLookalikes
+ * Included: MONEY_TOLERANCE, round2, companyKey, invoiceKey, PAYMENT_KINDS, TRUSTED_STATES, bankTrusted, summaryKey, summaryPaidKeys, keyNumber, keyVendor, nearDuplicate, priorFindings, applyPriorFindings, recheckAfterWrite, LOOKALIKE, foldLookalikes, SHAREPOINT_PLACE_KEYS, sharepointPlaces
  * =================================================================== */
 const MONEY_TOLERANCE = 0.02;
 
@@ -327,4 +327,26 @@ var LOOKALIKE = { '0': 'o', '1': 'l', 'i': 'l', '|': 'l', '5': 's', '8': 'b', '2
 /** A word with the characters a recogniser confuses folded together, for comparison only. */
 function foldLookalikes(s) {
   return String(s || '').toLowerCase().split('').map(function (c) { return LOOKALIKE[c] || c; }).join('');
+}
+
+/** The Configuration data keys naming the SharePoint drive and folders the pipeline uses. */
+var SHAREPOINT_PLACE_KEYS = ['sharepoint_drive_id', 'inbox_folder_id', 'wip_folder_id', 'processed_folder_id',
+  'exceptions_folder_id', 'evidence_folder_id'];
+
+/**
+ * The SharePoint drive and folders a step needs, from the step's input (each is a script
+ * variable set to $.config.<key>). Until 2026-12-11 they were literals in every script, so a
+ * copy of the project (staging, a customer's) worked on production's folders. Fails closed:
+ * a step that is missing one throws rather than guess, because a wrong folder moves real
+ * invoices.
+ */
+function sharepointPlaces(input, keys) {
+  var out = {};
+  var missing = [];
+  (keys || SHAREPOINT_PLACE_KEYS).forEach(function (k) {
+    var v = input && typeof input[k] === 'string' ? input[k].trim() : '';
+    if (!v || v.indexOf('{') !== -1) missing.push(k); else out[k] = v;
+  });
+  if (missing.length) throw new Error('This step needs ' + missing.join(', ') + ' in the project Configuration data.');
+  return out;
 }

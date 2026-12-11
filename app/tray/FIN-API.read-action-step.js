@@ -56,8 +56,18 @@ exports.step = function (input) {
   var PC = { version: 'Y8QLGN-KYWAGX', policy_json: 'KAL5Y2-625X4B', saved_by: 'NGWDGV-D8EBGL', saved_at: 'KANY8B-GGWLZ2',
     prev_fp: 'KG52KV-GW2452', fp: 'NN3YDL-3Q6OJ8', note: 'YK6J6D-BKOA5J' };
   var t = input.t || {};
-  var b = (t.body && typeof t.body === 'object') ? t.body
+  var raw = (t.body && typeof t.body === 'object') ? t.body
         : (t.data && typeof t.data === 'object') ? t.data : t;
+
+  // Only requests the review app signed are read (security finding F-01, 2026-12-11). The
+  // user in a signed request is the app's signed-in user; anything unsigned, stale, signed
+  // with a key not in app_signing_keys, or from a different release is refused here.
+  var signedCheck = verifySignedRequest(raw, input.signing_keys, Date.now());
+  if (!signedCheck.ok) {
+    // branch-1 sends "unknown" to trigger-reply-3, which replies 400 with this refusal.
+    return { action: 'unknown', requested_action: '', refusal: signedCheck.message };
+  }
+  var b = signedCheck.request;
 
   var requested = String(b.action || '').toLowerCase();
   var action = ['sweep', 'list', 'decide', 'check', 'checks', 'policy', 'policy_save', 'fields', 'fields_save', 'post_bill', 'reread', 'rejection_draft'].indexOf(requested) !== -1 ? requested : 'unknown';
@@ -280,6 +290,6 @@ exports.step = function (input) {
     rereadOut = rereadRequest(state, asker, b.drive_item_id, b.file_name, settingsRules(fieldState), now);
   }
 
-  return { action: action, requested_action: requested, reject_input: rejectInput, bill_input: billInput, reread_out: rereadOut, sweep_input: sweepInput, decide_input: decideInput, check_input: checkInput, invalid_reason: invalidReason,
+  return { action: action, requested_action: requested, refusal: action === 'unknown' ? 'unknown action: ' + requested.slice(0, 40) : '', reject_input: rejectInput, bill_input: billInput, reread_out: rereadOut, sweep_input: sweepInput, decide_input: decideInput, check_input: checkInput, invalid_reason: invalidReason,
     policy_out: policyOut, policy_problem: state.ok ? '' : state.problem, fields_out: fieldsOut };
 };

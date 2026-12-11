@@ -1,9 +1,11 @@
 import { describe, it, expect } from "vitest";
 import * as rules from "../lib/validation.js";
+import { signedStepInput, PLACES } from "./_signed";
 
 // Field settings: admins relabel, guide or hide built-in fields and add custom ones, kept as
 // fingerprinted versions like the approval policy. A required custom field that is missing or
 // unsure holds the invoice; settings that fail their check hold every invoice.
+const placed = (i: any) => (i && typeof i === "object" ? { ...PLACES, ...i } : i);
 const v: any = rules;
 const at = (n: number) => `2026-12-10T10:0${n}:00.000Z`;
 const policy = { ok: true, policy: { admins: ["ada"], approvers: ["bo"], reviewers: "*" }, settings_admins: ["glass"] };
@@ -191,7 +193,7 @@ const run = (code: string, input: Record<string, unknown>) => {
   const sandbox: Record<string, any> = { exports: {} };
   vm.createContext(sandbox);
   new vm.Script(code).runInContext(sandbox);
-  return JSON.parse(JSON.stringify(sandbox.exports.step(input)));
+  return JSON.parse(JSON.stringify(sandbox.exports.step(placed(code.includes("verifySignedRequest(raw") ? signedStepInput(input) : input))));
 };
 const FC: Record<string, string> = { version: "KPQVXP-DDVNAB", settings_json: "NGR4BB-8KE3L6", saved_by: "P3XRWZ-85BEEP", saved_at: "NGK3WE-6XWBGQ",
   prev_fp: "WWW8RN-BV4ABB", fp: "WXJV2K-JGALKB", note: "WWA8WR-GVKRB4" };

@@ -64,8 +64,8 @@ Exceptions (held for a person, or unreadable)        ◄── review app (Helix
 
 ## 1. SharePoint folders
 
-In the library, create five folders: **New Invoices**, **WIP**, **Processed**, **Exceptions**,
-**Evidence**. You need the drive id of the library and the item id of each folder. In Graph
+In the library, create six folders: **New Invoices**, **WIP**, **Processed**, **Exceptions**,
+**Evidence**, **Invoice Archive**. You need the drive id of the library and the item id of each folder. In Graph
 Explorer:
 
 ```
@@ -85,6 +85,10 @@ Copy `tray/config.example.json` to `tray/config.json` and fill it in:
 | `auto_approve_limit` | Invoices above this total always wait for a person |
 | `approval_policy` | Who may approve. Leave `<your Helix user id>` for now: you replace it in step 5 once the app shows your id. Until it holds a real admin, **every approval is refused**. |
 | `graph_subscription_id`, `graph_client_state_sha256` | Leave empty unless you set up instant pickup (step 7) |
+| `app_signing_keys` | Leave the example for now: you put the review app's key here in step 5. Until then **FIN-API refuses every request**. |
+| `archive_folder_id` | The Invoice Archive folder's id |
+| `archive_after_days` | How long a settled invoice stays whole in the table before it is archived (default 90) |
+| `netsuite_restlet_url` | Empty, unless you deploy the NetSuite RESTlet (see NetSuite) |
 
 ## 3. Install the Tray project
 
@@ -121,7 +125,8 @@ The script prints the FIN-API address. Keep it for step 5.
      -H "Content-Type: application/json" -d '{"action":"list"}'
    ```
 
-   JSON back means it works. `403` means the client isn't allowed the operation (step 1);
+   `{"refusal": "Unsigned request…"}` back means FIN-API is reached and is guarding itself: only
+   the review app, which signs every request, gets answers. `403` means the client isn't allowed the operation (step 1);
    `404` means the operation doesn't exist (step 3); `401` means the token is wrong.
 
 To check the pipeline before the app: drop `samples/01_brightwater_BW-10482.pdf` into New
@@ -139,8 +144,13 @@ token from step 4, and (optional) an **Anthropic** one. Then in `app/`:
    (the same ids as step 2), and `finApiUrl`, the address the installer printed.
 3. `npm ci && npx vitest run` (104 tests; 8 that need the pipeline's step sources are skipped).
 4. `helix deploy --wait`. The first deploy creates the Helix project.
-5. In the Helix console, grant access to the people who review invoices.
-6. **Make yourself an admin.** Open the app's **Approval policy** page and copy your user id
+5. **Trust the app's key.** The app makes its signing key on first use and logs the public half
+   every half hour: `helix logs --search "App signing key"`, then `helix logs get <id>` shows
+   `{"kid": "app-…", "public_key": "…"}`. In Tray's **Configuration**, set `app_signing_keys` to
+   `{"<kid>": "<public_key>"}`. From then on FIN-API answers the app, and only the app: a request
+   with the API token alone, or one more than five minutes old, is refused.
+6. In the Helix console, grant access to the people who review invoices.
+7. **Make yourself an admin.** Open the app's **Approval policy** page and copy your user id
    ("Your user id is …"). In Tray, open the project's **Configuration** and replace
    `<your Helix user id>` in `approval_policy` with it. Then, back on the Approval policy
    page, add your approvers and reviewers and save: each save is kept as a version.
@@ -265,7 +275,8 @@ When an email-capture job makes a support case from an emailed invoice, NetSuite
 in the File Cabinet, usually in **Attachments Received** (folder `-10`). Each run, FIN-NSIN:
 
 1. Asks NetSuite (SuiteQL) for PDFs in that folder, with the email and case each came on.
-2. Gets each new one's contents over SOAP. No RESTlet or script needs deploying in NetSuite.
+2. Gets each new one's contents: through the invoice RESTlet when `netsuite_restlet_url` is set,
+   otherwise over SOAP. Only PDFs go any further.
 3. Puts it in New Invoices as `NS <file id> - <name>.pdf`. From there it is read, checked,
    reviewed and, on approval, billed like any other invoice.
 4. Records it in the `netsuite_intake` table, so no file is ever taken twice. Delete a file's row
@@ -285,6 +296,29 @@ To try it on one folder first, run it from the Tray builder with the trigger inp
 
 The link from each file to its case uses the case's email (message → case). Check that
 `case_ref` in `netsuite_intake` shows the case on your account: case setups differ.
+
+### The invoice RESTlet (recommended)
+
+Oracle is retiring NetSuite's SOAP web services, which FIN-NSIN falls back to. The RESTlet in
+`app/netsuite/invoice-restlet` replaces it, and also attaches each invoice PDF to the vendor bill
+FIN-NSB makes. It is a SuiteCloud project a NetSuite admin deploys (its README has the steps):
+
+- **get_file** hands out only PDFs, only from the folders set on the deployment, at most 10 MB.
+- **attach_to_bill** stores the PDF in the folder set on the deployment and attaches it to the
+  bill. A retry reuses the file, so a PDF is never attached twice.
+
+Then set `netsuite_restlet_url` to the deployment's external URL. Every reply carries the
+RESTlet's version, and a different major version is refused, so deploy the RESTlet from the same
+kit release as the workflows. Each attach is recorded in `invoice_events` (`netsuite_attach`).
+
+## Keeping the tables small
+
+Tray data tables hold a limited number of rows, so **FIN-RETAIN** runs daily. A settled invoice
+(no open review or rejection) whose newest row is older than `archive_after_days` is written whole
+to Invoice Archive as `<year>/<id>-row<n>.json`. Only once the file is written is the row cut down
+to what the duplicate checks and learning need. The row stays, so a paid invoice is still caught as
+a duplicate. Opening an archived invoice in the app loads the rest from its file. Archived rows are
+deleted after seven years. Switch FIN-RETAIN on once `archive_folder_id` is set.
 
 ## Rejections
 
