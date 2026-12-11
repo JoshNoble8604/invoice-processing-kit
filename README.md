@@ -89,6 +89,7 @@ Copy `tray/config.example.json` to `tray/config.json` and fill it in:
 | `archive_folder_id` | The Invoice Archive folder's id |
 | `archive_after_days` | How long a settled invoice stays whole in the table before it is archived (default 90) |
 | `netsuite_restlet_url` | Empty, unless you deploy the NetSuite RESTlet (see NetSuite) |
+| `netsuite_pdf_folder_id` | Without the RESTlet: the File Cabinet folder for invoice PDFs linked on bills (see NetSuite); empty puts no PDF on bills |
 
 ## 3. Install the Tray project
 
@@ -149,11 +150,15 @@ token from step 4, and (optional) an **Anthropic** one. Then in `app/`:
    `{"kid": "app-…", "public_key": "…"}`. In Tray's **Configuration**, set `app_signing_keys` to
    `{"<kid>": "<public_key>"}`. From then on FIN-API answers the app, and only the app: a request
    with the API token alone, or one more than five minutes old, is refused.
-6. In the Helix console, grant access to the people who review invoices.
-7. **Make yourself an admin.** Open the app's **Approval policy** page and copy your user id
-   ("Your user id is …"). In Tray, open the project's **Configuration** and replace
-   `<your Helix user id>` in `approval_policy` with it. Then, back on the Approval policy
-   page, add your approvers and reviewers and save: each save is kept as a version.
+6. **Give people their roles.** In the Helix console, open the app's **Access Control** tab and,
+   for each person (yourself first), **Edit roles**: AP user, Manager, Rules editor or Admin
+   (`roles` in `helix.config.ts`). Someone without a role sees "you don't have a role yet" and
+   nothing else. A change applies on their next request, with no redeploy. The Approval policy page
+   lists who holds which role; admins set the two-approver threshold and who handles each kind of
+   rejection there.
+7. **Break-glass admin.** Open the app's **Approval policy** page and copy your user id. In Tray,
+   open the project's **Configuration** and replace `<your Helix user id>` in `approval_policy`
+   with it: that person can always repair the policy, whatever the roles say.
 
 No Ask Tray? Delete `functions/_agents`, `functions/_tools`, `functions/agent.post.ts`,
 `app/Assistant.tsx` and its line in `App.tsx`, and the `anthropic` lines in `helix.config.ts`.
@@ -297,9 +302,23 @@ To try it on one folder first, run it from the Tray builder with the trigger inp
 The link from each file to its case uses the case's email (message → case). Check that
 `case_ref` in `netsuite_intake` shows the case on your account: case setups differ.
 
-### The invoice RESTlet (recommended)
+### The invoice PDF on the bill, without the RESTlet
 
-Oracle is retiring NetSuite's SOAP web services, which FIN-NSIN falls back to. The RESTlet in
+FIN-NSB puts the invoice PDF on each bill it makes over SOAP: it adds the PDF to a File Cabinet
+folder and sets the bill's **Invoice PDF** field to it. Once, in NetSuite:
+
+1. Make a folder in the File Cabinet (for example "Invoice PDFs") and put its internal id in
+   `netsuite_pdf_folder_id`.
+2. Make a **Transaction Body Field**: label "Invoice PDF", ID `_fin_invoice_pdf` (it becomes
+   `custbody_fin_invoice_pdf`), type **Document**, stored, applied to **Purchase** transactions.
+3. Give the SOAP integration role permission to create files in that folder and edit vendor bills.
+
+Each one is recorded in `invoice_events` (`netsuite_attach`), with NetSuite's own reason when it
+refuses.
+
+### The invoice RESTlet (optional)
+
+Oracle is retiring NetSuite's SOAP web services, which FIN-NSIN and the PDF link above use. The RESTlet in
 `app/netsuite/invoice-restlet` replaces it, and also attaches each invoice PDF to the vendor bill
 FIN-NSB makes. It is a SuiteCloud project a NetSuite admin deploys (its README has the steps):
 
