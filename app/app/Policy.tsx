@@ -90,7 +90,7 @@ export default function Policy({ invoices, limitsInForce, onBack, onChanged }: {
         if (!r.ok) { setMembersNote(`The access list could not be read (${r.message}); add people by user id.`); return; }
         setMembers(r.members);
         setMembersRead(true);
-        if (r.all_workspace_members) setMembersNote("Everyone in the Tray workspace can also open the app; only people added by name in Access Control are listed here.");
+        if (r.all_workspace_members) setMembersNote("Everyone in the Tray workspace can open the app, but only people holding a role can use it; the people listed are those with a role or added by name in Access Control.");
       })
       .catch((e) => setMembersNote(`The access list could not be read (${(e as Error).message}); add people by user id.`));
   }, []);
