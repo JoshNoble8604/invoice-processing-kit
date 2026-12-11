@@ -1,7 +1,5 @@
 import { describe, it, expect } from "vitest";
 import * as rules from "../lib/validation.js";
-// The Tray step sources live with the pipeline, not in this kit; these run only beside them.
-const hasTraySteps = (await import("node:fs")).existsSync("build/tray");
 
 // Payment controls: roles, limits, two approvers, no approving your own corrections, bank call-back.
 const v: any = rules;
@@ -37,10 +35,25 @@ describe("the approval policy", () => {
 });
 
 describe("roles and limits", () => {
-  it("lets a reviewer save corrections but not approve or reject", () => {
+  it("lets an AP user save corrections and approve only what nothing holds, never reject", () => {
     expect(gate({ action: "save", user: "rex" })).toMatchObject({ ok: true, state: null });
-    expect(gate({ action: "approve", user: "rex", summary: summary(10) })).toMatchObject({ ok: false, code: "ROLE_TOO_LOW" });
+    expect(gate({ action: "approve", user: "rex", summary: summary(10) })).toMatchObject({ ok: true, state: "approved", role: "reviewer" });
+    expect(gate({ action: "approve", user: "rex", summary: summary(10), findings: ["TAX_RATE_MISMATCH"], note: "checked with the vendor" }))
+      .toMatchObject({ ok: false, code: "ROLE_TOO_LOW" });
+    expect(gate({ action: "approve", user: "rex", summary: summary(7500.01) })).toMatchObject({ ok: false, code: "ROLE_TOO_LOW" });
     expect(gate({ action: "reject", user: "rex" })).toMatchObject({ ok: false, code: "ROLE_TOO_LOW" });
+  });
+
+  it("gives a rules editor no say over invoices, and the fields and rules to change", () => {
+    const p = v.readApprovalPolicy({ admins: ["ada"], approvers: ["bo"], reviewers: ["rex"], rules_editors: ["rae", "bo"] });
+    expect(v.roleOf(p, "rae")).toBeNull();
+    expect(v.decisionGate({ action: "save", user: "rae", policy: p, limits: { GBP: 7500 }, summary: summary(10) })).toMatchObject({ ok: false, code: "NO_ROLE" });
+    expect(v.roleOf(p, "bo")).toBe("approver");
+    const state = { ok: true, policy: v.cleanPolicy({ admins: ["ada"], approvers: ["bo"], reviewers: ["rex"], rules_editors: ["rae", "ada"] }).policy, settings_admins: [] };
+    expect(state.policy.rules_editors).toEqual(["rae"]);
+    expect(v.policyView(state, "rae", {}).you).toMatchObject({ role: "", rules_editor: true, can_edit: false });
+    expect(v.policyView(state, "rex", {}).you).toMatchObject({ role: "reviewer", rules_editor: false });
+    expect(v.policyChanges(null, state.policy)).toContain("added rae as rules editor");
   });
 
   it("lets an approver approve up to the limit and not above it", () => {
@@ -136,19 +149,29 @@ describe("reasons and findings", () => {
 
   it("weighs the re-check after corrections, keeping the read's on-file holds", () => {
     const validation = {
-      errors: [{ code: "TOTALS_MISMATCH" }, { code: "DUPLICATE_INVOICE" }],
+      errors: [{ code: "DOES_NOT_ADD_UP" }, { code: "DUPLICATE_INVOICE" }],
       after_review: { errors: [] },
     };
     expect(v.gateFindings(validation, {})).toEqual(["DUPLICATE_INVOICE"]);
-    expect(v.gateFindings({ errors: [{ code: "TOTALS_MISMATCH" }] }, {})).toEqual(["TOTALS_MISMATCH"]);
+    expect(v.gateFindings({ errors: [{ code: "DOES_NOT_ADD_UP" }] }, {})).toEqual(["DOES_NOT_ADD_UP"]);
+  });
+
+  it("keeps what the re-check cannot work out again (fail closed), so a small correction clears no hold", () => {
+    const validation = {
+      errors: [{ code: "BILLED_TO_OTHER_COMPANY" }, { code: "NEW_VENDOR" }, { code: "PO_NOT_FOUND" }, { code: "NOT_ON_PAGE" }, { code: "DUE_DATE_TERMS_MISMATCH" }],
+      after_review: { errors: [] },
+    };
+    expect(v.gateFindings(validation, {})).toEqual(["BILLED_TO_OTHER_COMPANY", "NEW_VENDOR", "PO_NOT_FOUND", "NOT_ON_PAGE"]);
+    // A re-read has already carried forward what it could not settle.
+    expect(v.gateFindings({ ...validation, after_review: { errors: [{ code: "NEW_VENDOR" }], reread: true } }, {})).toEqual(["NEW_VENDOR"]);
   });
 });
 
-describe.skipIf(!hasTraySteps)("FIN-API's decision steps with the controls", async () => {
+describe("FIN-API's decision steps with the controls", async () => {
   const { readFileSync } = await import("node:fs");
   const vm = await import("node:vm");
-  const block = hasTraySteps ? readFileSync("build/tray/FIN-API.decide-plan.js", "utf8") : "";
-  const readBlock = hasTraySteps ? readFileSync("build/tray/FIN-API.read-action.js", "utf8") : "";
+  const block = readFileSync("build/tray/FIN-API.decide-plan.js", "utf8");
+  const readBlock = readFileSync("build/tray/FIN-API.read-action.js", "utf8");
   const run = (file: string, input: Record<string, unknown>, withBlock = false) => {
     const sandbox: Record<string, any> = { exports: {} };
     vm.createContext(sandbox);
@@ -165,8 +188,15 @@ describe.skipIf(!hasTraySteps)("FIN-API's decision steps with the controls", asy
   const plan = (decide: Record<string, unknown>, ext: unknown) =>
     run("FIN-API.decide-plan-step.js", { policy: pol, limit: "10000", decide: { drive_item_id: "d", ...decide }, ext1: ext }, true);
 
-  it("refuses a reviewer's approval, writes nothing, and records the attempt", () => {
-    const out = plan({ decision: "approve", decided_by: "rex" }, row(100));
+  it("follows the Rules page: a warn-only finding no longer holds, and its limits apply", () => {
+    const held = row(100, [{ code: "TAX_RATE_MISMATCH" }]);
+    expect(plan({ decision: "approve", decided_by: "rex", rules: { warn_only: ["TAX_RATE_MISMATCH"] } }, held)).toMatchObject({ found: true, review_state: "approved" });
+    expect(plan({ decision: "approve", decided_by: "rex", rules: { limits: { GBP: 50 } } }, row(100))).toMatchObject({ refused: true, code: "ROLE_TOO_LOW" });
+  });
+
+  it("refuses an AP user's approval of a held invoice, writes nothing, and records the attempt", () => {
+    expect(plan({ decision: "approve", decided_by: "rex" }, row(100))).toMatchObject({ found: true, review_state: "approved" });
+    const out = plan({ decision: "approve", decided_by: "rex", note: "looked at it closely" }, row(100, [{ code: "TAX_RATE_MISMATCH" }]));
     expect(out).toMatchObject({ found: false, refused: true, code: "ROLE_TOO_LOW" });
     expect(out.fields_json).toBeUndefined();
     expect(out.event).toMatchObject({ action: "approve", by: "rex", role: "reviewer", outcome: "refused", file_name: "a.pdf" });
@@ -186,6 +216,16 @@ describe.skipIf(!hasTraySteps)("FIN-API's decision steps with the controls", asy
     expect(decisions[0]).toMatchObject({ decision: "approve", by: "bo", approval: "1 of 2" });
     const second = plan({ decision: "approve", decided_by: "ada" }, row(80000, [{ code: "OVER_APPROVAL_LIMIT" }], decisions, "awaiting_approval"));
     expect(second).toMatchObject({ found: true, review_state: "approved", move: true, target_name: "Processed" });
+  });
+
+  it("asks FIN-NSB again for a bill, and says what happened in NetSuite after an approval", () => {
+    expect(run("FIN-API.read-action-step.js", { t: { body: { action: "post_bill", drive_item_id: " d " } } })).toMatchObject({ action: "post_bill", bill_input: { drive_item_id: "d" } });
+    expect(run("FIN-API.read-action-step.js", { t: { body: { action: "post_bill" } } }).action).toBe("invalid");
+    const p = { file_name: "a.pdf", review_state: "approved", move: true, target_name: "Processed", ledger_found: true };
+    const made = run("FIN-API.decide-reply-step.js", { plan: p, move: { ok: true }, bill: { bill: { id: "9", number: "VENDBILL9" }, message: "NetSuite bill VENDBILL9 (Open)" } });
+    expect(made.message).toBe("a.pdf approved; file is in Processed; NetSuite bill VENDBILL9 (Open)");
+    expect(run("FIN-API.decide-reply-step.js", { plan: p, move: { ok: true }, bill: {} }).message).toContain("NetSuite did not answer");
+    expect(run("FIN-API.decide-reply-step.js", { plan: { ...p, review_state: "rejected", target_name: "Exceptions" }, move: { ok: true } }).message).not.toContain("NetSuite");
   });
 
   it("records a bank call-back and then lets another approver approve", () => {
@@ -214,7 +254,14 @@ describe.skipIf(!hasTraySteps)("FIN-API's decision steps with the controls", asy
   });
 
   it("rejects with the file going to Exceptions", () => {
-    expect(plan({ decision: "reject", decided_by: "bo" }, row(100))).toMatchObject({ review_state: "rejected", move: true, target_name: "Exceptions" });
+    const out = plan({ decision: "reject", decided_by: "bo", reason: "math", note: "Total is 10 more than the lines" }, row(100));
+    expect(out).toMatchObject({ review_state: "rejected", move: true, target_name: "Exceptions" });
+    expect(JSON.parse(out.validation_json).rejection).toMatchObject({ code: "math", status: "open", owner: "", owner_role: "approver", by: "bo" });
+  });
+
+  it("refuses a rejection without a reason or with too short a note", () => {
+    expect(plan({ decision: "reject", decided_by: "bo" }, row(100))).toMatchObject({ refused: true, code: "REASON_REQUIRED" });
+    expect(plan({ decision: "reject", decided_by: "bo", reason: "math", note: "bad" }, row(100))).toMatchObject({ refused: true, code: "REASON_REQUIRED" });
   });
 });
 
@@ -224,7 +271,7 @@ describe("what the review screen says agrees with FIN-API's rules", async () => 
     expect([...c.PAYMENT_FIELDS].sort()).toEqual([...v.PAYMENT_FIELDS].sort());
     const history = [{ decision: "approve", by: "a" }, { decision: "save", by: "r", corrected: ["Inv_Total"] }, { decision: "approve", by: "b" }];
     expect(c.standingApprovals(history).map((d: any) => d.by)).toEqual(v.standingApprovals(history).map((d: any) => d.by));
-    const inv: any = { validation: { errors: [{ code: "TOTALS_MISMATCH" }, { code: "NEW_BANK_DETAILS" }], after_review: { errors: [] } },
+    const inv: any = { validation: { errors: [{ code: "DOES_NOT_ADD_UP" }, { code: "NEW_BANK_DETAILS" }, { code: "NEW_VENDOR" }], after_review: { errors: [] } },
       fields: { Inv_Bank_IBAN: { v: "x", by: "human" } }, summary: { bank_ref: "iban:x" } };
     expect(c.currentFindings(inv)).toEqual(v.gateFindings(inv.validation, inv.fields));
   });

@@ -1,6 +1,11 @@
+import Help from "./Help";
+import { ROLE_NAME } from "./Policy";
 import { cellNumber, fromRows, moneyIn, lineBalances, linesSum, sameAsRead, toRows, type LineRow } from "@project/lib/lines";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { postJson } from "./api";
+import { RejectForm, RejectionPanel } from "./Rejection";
+import type { PolicyView } from "./Policy";
+import type { RejectCode } from "@project/lib/rejections";
 import DocView, { type FieldBox, type Marked } from "./DocView";
 import type { Check, Label } from "@project/lib/checks";
 import { checksView } from "@project/lib/passed";
@@ -8,9 +13,13 @@ import { suggestionsFor } from "@project/lib/suggest";
 import { controlsView, describeDecision } from "@project/lib/controls";
 import { lineParts, locate, locateNear, locatePercent, nearAnchor, type LinePart } from "@project/lib/locate";
 import {
-  CURRENCY_CODES, DATE_FIELDS, FIELD_GROUPS, REVIEW_FLOOR, bucketOf, matchesOnFile, nextStep, policyFields, billToName, confirmableFlags, fieldText, findings, flaggedFields, label, MONEY_FIELDS, linesFlagged, longDate, money, shortLabel,
+  CURRENCY_CODES, CUSTOM_GROUP, DATE_FIELDS, FIELD_GROUPS, REVIEW_FLOOR, bucketOf, netsuiteBillUrl, matchesOnFile, nextStep, policyFields, billToName, confirmableFlags, fieldText, findings, flaggedFields, label, MONEY_FIELDS, linesFlagged, longDate, money, shortLabel,
   type FieldValue, type Invoice,
 } from "@project/lib/review";
+
+/** A reviewer's correction of the document kind (rules: DOCUMENT_KIND_FIELD, DOCUMENT_KINDS in lib/validation.js). */
+const KIND_FIELD = "Inv_Document_Kind";
+const DOCUMENT_KINDS = ["invoice", "receipt", "payment_confirmation", "credit_note", "statement", "purchase_order", "quote", "not_a_bill"];
 
 // One invoice: the PDF as received on the left, what the pipeline read on the right, and why
 // it stopped at the top. A reviewer corrects a field where it stands; approving sends only the
@@ -34,13 +43,16 @@ function wordsIn(words: PageWords | null, box: FieldBox): string {
 /** The parts of a line item, in the order the table shows them. */
 const LINE_PARTS: LinePart[] = ["description", "quantity", "unit_price", "amount"];
 /** Sections shown in full even when the read found nothing in them. */
-const ALWAYS_SHOWN = new Set(["Bill", "Amounts"]);
+// The admins' own fields always show, so a required one the read missed can be filled in.
+const ALWAYS_SHOWN = new Set(["Bill", "Amounts", CUSTOM_GROUP]);
 const MONEY_FINDINGS = new Set(["DUPLICATE_INVOICE", "POSSIBLE_DUPLICATE", "ALREADY_PAID", "BANK_DETAILS_CHANGED"]);
 const BUCKET_NAMES: Record<string, string> = { needs_review: "Needs review", needs_approval: "Needs approval", approved: "Approved",
   filed: "Filed", rejected: "Rejected" };
 
-export default function Detail({ invoice, onBack, onDecided, all = [], onOpen, check = null, onChecked, toCheck = null, allChecks }: {
+export default function Detail({ invoice, onBack, onDecided, all = [], onOpen, check = null, onChecked, toCheck = null, allChecks, policy: approvalPolicy = null }: {
   invoice: Invoice; onBack: () => void; onDecided: () => Promise<void>;
+  /** The approval policy and who is signed in: who rejections go to, and who may resolve them. */
+  policy?: PolicyView | null;
   /** Everything on file, for the invoices a duplicate or paid finding is about. */
   all?: Invoice[]; onOpen?: (driveItemId: string) => void;
   /** The newest check of this read on file, if anyone has checked it. */
@@ -252,22 +264,9 @@ export default function Detail({ invoice, onBack, onDecided, all = [], onOpen, c
   // Amber fields still standing when the reviewer approves: approving says they were checked.
   const lowUntouched = FIELD_GROUPS.flatMap((g) => presentKeys(g.keys)).filter((k) => isLow(k) && !changed.includes(k));
 
-  // Sections open by default only where something needs looking at: an amber or red field.
-  useEffect(() => {
-    const open = new Set<string>();
-    FIELD_GROUPS.forEach((g) => { if (presentKeys(g.keys).some((k) => isLow(k) || flagged.has(k))) open.add(g.title); });
-    if (linesFlagged(invoice)) open.add("Line items");
-    setOpenGroups(open);
-  }, [invoice.drive_item_id]);
-  // A section holding a suggestion opens too, once the history to make it has loaded.
-  useEffect(() => {
-    if (!suggestions.size) return;
-    setOpenGroups((x) => {
-      const n = new Set(x);
-      FIELD_GROUPS.forEach((g) => { if (g.keys.some((k) => suggestions.has(k))) n.add(g.title); });
-      return n;
-    });
-  }, [invoice.drive_item_id, suggestions]);
+  // Every section starts closed, so the page is calm when it opens; each header says what is
+  // inside (to check, low confidence, suggestions), and picking a flag opens its section.
+  useEffect(() => { setOpenGroups(new Set()); }, [invoice.drive_item_id]);
   const toggleGroup = (title: string, open: boolean) => setOpenGroups((x) => {
     const n = new Set(x); if (open) n.add(title); else n.delete(title); return n;
   });
@@ -277,7 +276,9 @@ export default function Detail({ invoice, onBack, onDecided, all = [], onOpen, c
   // A settled invoice cannot be changed, but its read can still be checked.
   const locked = settled && !checking;
 
-  async function decide(decision: "approve" | "reject" | "save", why?: string) {
+  // Rejecting opens a form: a reason from the list and a note are required (FIN-API refuses without them).
+  const [rejecting, setRejecting] = useState<{ code?: RejectCode; note?: string } | null>(null);
+  async function decide(decision: "approve" | "reject" | "save", why?: string, reason?: RejectCode) {
     if (linesChanged && parsedLines.bad.length) {
       setResult({ ok: false, text: `Line ${parsedLines.bad.map((i) => i + 1).join(", ")} has a number that is not a number. Fix it, or clear the cell.` });
       return;
@@ -286,17 +287,27 @@ export default function Detail({ invoice, onBack, onDecided, all = [], onOpen, c
     try {
       const corrections = Object.fromEntries(changed.map((k) => [k, edits[k]]));
       const r = await postJson<{ ok: boolean; review_state: string; moved_to: string | null; message: string }>(
-        "/decide", { drive_item_id: invoice.drive_item_id, decision, corrections, boxes: boxEdits, note: [why, note].filter(Boolean).join(" — "),
+        "/decide", { drive_item_id: invoice.drive_item_id, decision, corrections, boxes: boxEdits,
+          note: decision === "reject" ? String(why ?? "") : [why, note].filter(Boolean).join(" — "), ...(reason ? { reason } : {}),
           ...(linesChanged ? { lines: parsedLines.lines } : {}),
           // The invoice as it was opened: FIN-API refuses the decision if someone else has acted since.
           expect: { review_state: invoice.review_state, decisions: (invoice.validation?.decisions ?? []).length },
           // Rejecting confirms only what was ticked; approving also vouches for untouched amber fields.
           confirmed: [...new Set([...confirmedNow, ...(decision === "approve" ? lowUntouched : [])])].filter((k) => !changed.includes(k)) });
       if (r.ok && decision === "save") { setEdits({}); setLineRows(null); setBoxEdits({}); }
+      // A corrected vendor or PO number is looked up in NetSuite again: the invoice is read again
+      // (corrections kept), and the re-read runs the NetSuite checks on what it now says.
+      let nsAgain = false;
+      if (r.ok && decision === "save" && changed.some((k) => k === "Inv_Vendor_Name" || k === "Inv_PO_Number")) {
+        const again = await postJson<{ ok: boolean; message: string }>("/reread", { drive_item_id: invoice.drive_item_id, file_name: invoice.file_name })
+          .catch(() => ({ ok: false, message: "" }));
+        nsAgain = again.ok;
+      }
       setResult({ ok: r.ok, text: !r.ok ? r.message || "The decision was not recorded."
-        : decision === "save" ? "Corrections saved. Nothing was approved or moved; an approver decides it next."
+        : decision === "save" ? `Corrections saved. Nothing was approved or moved; it waits in the queue for approval.${nsAgain ? " The vendor and PO are being checked in NetSuite again; refresh in a minute or two." : ""}`
         : r.review_state === "awaiting_approval" ? "Your approval is recorded. A second, different approver must approve it before it is filed."
         : `${decision === "approve" ? "Approved" : "Rejected"}${r.moved_to ? ` and filed to ${r.moved_to}` : ""}.` });
+      if (r.ok && decision === "reject") setRejecting(null);
       if (r.ok) await onDecided();
     } catch (e) {
       setResult({ ok: false, text: (e as Error).message });
@@ -336,7 +347,19 @@ export default function Detail({ invoice, onBack, onDecided, all = [], onOpen, c
       <div className="detail-head">
         <button className="link" onClick={onBack}>← Back to the queue</button>
         <div>
-          <p className="eyebrow">{String(s.document_kind ?? "invoice").replace(/_/g, " ")}</p>
+          {locked ? (
+            <p className="eyebrow">{String(s.document_kind ?? "invoice").replace(/_/g, " ")}</p>
+          ) : (
+            // The kind decides whether there is anything to pay; a person's choice is kept like any correction.
+            <select className="eyebrow kind-pick" aria-label="Document kind" disabled={busy}
+              value={edits[KIND_FIELD] ?? String(s.document_kind ?? "invoice")}
+              onChange={(e) => {
+                const k = e.target.value;
+                setEdits(({ [KIND_FIELD]: _, ...rest }) => (k === String(s.document_kind ?? "invoice") ? rest : { ...rest, [KIND_FIELD]: k }));
+              }}>
+              {DOCUMENT_KINDS.map((k) => <option key={k} value={k}>{k.replace(/_/g, " ")}</option>)}
+            </select>
+          )}
           <h1>{s.vendor_name ?? invoice.file_name}</h1>
           <p className="muted">
             {s.invoice_number ? `#${s.invoice_number} · ` : ""}{money(s.total, s.currency)}
@@ -351,7 +374,18 @@ export default function Detail({ invoice, onBack, onDecided, all = [], onOpen, c
           <div className="pdf-bar">
             <span className="muted small">{invoice.file_name}</span>
             {marks.length > 0
-              ? <label className="small toggle"><input type="checkbox" checked={showAll} onChange={(e) => setShowAll(e.target.checked)} /> Show where every field was read</label>
+              ? <span className="small toggle"><label className="toggle"><input type="checkbox" checked={showAll} onChange={(e) => setShowAll(e.target.checked)} /> Show where every field was read</label>
+                <Help title="Reading the page against what was read">
+                  <p>Each box on the page is where a value was read from. Click a box to jump to its field, or a field to see its box.</p>
+                  <ul>
+                    <li><strong>Blue</strong>: read with confidence.</li>
+                    <li><strong>Amber</strong>: the read is in doubt. Check it against the page and press Confirm if it is right.</li>
+                    <li><strong>Red</strong>: the value failed a check (for example the totals do not add up).</li>
+                    <li><strong>Purple</strong>: the value is right but holds the invoice, such as an amount over the limit.</li>
+                    <li><strong>Green</strong>: a person corrected or confirmed it.</li>
+                  </ul>
+                  <p>To fix a value, select its field, then click the right words on the page or drag a box around them. Nothing is kept until you press Save corrections only, or approve or reject.</p>
+                </Help></span>
               : pdfBytes && !hasStoredBoxes && textWords === null ? <span className="muted small">Finding the fields on the page…</span>
               : pdfBytes && <span className="muted small">No field positions: this PDF is a scan read before positions were kept.</span>}
           </div>
@@ -406,17 +440,18 @@ export default function Detail({ invoice, onBack, onDecided, all = [], onOpen, c
               </table>
               {!settled && (invoice.validation?.errors ?? []).some((e) => e.code === "DUPLICATE_INVOICE" || e.code === "POSSIBLE_DUPLICATE") && (
                 <button type="button" className="ghost" disabled={busy}
-                  onClick={() => void decide("reject", `Duplicate of ${matches[0].file_name}`)}>Reject as a duplicate</button>
+                  onClick={() => setRejecting({ code: "duplicate", note: `Duplicate of ${matches[0].file_name}` })}>Reject as a duplicate</button>
               )}
             </div>
           )}
+          {invoice.validation?.netsuite && <NetsuitePanel ns={invoice.validation.netsuite} inv={invoice} onPosted={onDecided} />}
           {warnings.length > 0 && (
             <details className="warnings">
               <summary>{warnings.length} note{warnings.length === 1 ? "" : "s"} that did not stop it</summary>
               <ul>{warnings.map((w, i) => <li key={i}>{w.message}</li>)}</ul>
             </details>
           )}
-          <WhatWasChecked view={checked} openByDefault={issues.length === 0} />
+          <WhatWasChecked view={checked} openByDefault={false} />
 
           {FIELD_GROUPS.map((g) => {
             // Every field of a section, the empty ones too, so one the read missed can be filled in.
@@ -426,6 +461,7 @@ export default function Detail({ invoice, onBack, onDecided, all = [], onOpen, c
             const keys = g.keys;
             const amber = keys.filter((k) => isLow(k) && !confirmedNow.has(k)).length;
             const red = keys.filter((k) => flagged.has(k)).length;
+            const sugg = keys.filter((k) => suggestions.has(k)).length;
             const fieldRow = (k: string) => {
                   const f = (read.includes(k) ? fields[k] : { v: null, c: null }) as FieldValue & { ok?: string };
                   const empty = !read.includes(k);
@@ -509,6 +545,7 @@ export default function Detail({ invoice, onBack, onDecided, all = [], onOpen, c
                 <summary><h3>{g.title}</h3>
                   {red > 0 && <span className="conf flag">{red} to check</span>}
                   {amber > 0 && <span className="conf lowc">{amber} low confidence</span>}
+                  {sugg > 0 && <span className="conf human">{sugg} suggested</span>}
                 </summary>
                 {shownKeys.map(fieldRow)}
                 {moreKeys.length > 0 && !locked && (
@@ -639,36 +676,64 @@ export default function Detail({ invoice, onBack, onDecided, all = [], onOpen, c
               {Object.values(check.labels).filter((v) => v !== 1).length} field{Object.values(check.labels).filter((v) => v !== 1).length === 1 ? "" : "s"} corrected{check.lines ? ", line items corrected" : ""}.</p>}
             <button className="ghost" disabled={busy} onClick={() => { setChecking(true); setEdits({}); setLineRows(null); setResult(null); }}>
               {check ? "Check the read again" : "Check the read"}</button>
-            <h3>{settled ? "Change the decision" : "Decide"}</h3>
+            {settled ? (
+              <>
+                <h3>Decision</h3>
+                <p className="decide-note">This invoice was <strong>{invoice.review_state}</strong>. A decision is final: it cannot be changed here.
+                  {invoice.review_state === "rejected"
+                    ? " The PDF is in the Exceptions folder. If it was rejected by mistake, put the PDF back in the New Invoices folder: it is read again and held as a duplicate of this one, for a reviewer to decide."
+                    : " The PDF is in the Processed folder."}</p>
+                {result && <div className={`banner ${result.ok ? "ok" : "error"}`}>{result.text}</div>}
+                {invoice.review_state === "rejected" && <RejectionPanel invoice={invoice} policy={approvalPolicy} onResolved={onDecided} />}
+              </>
+            ) : (
+              <>
+            <h3>Decide</h3>
             {(changed.length > 0 || reboxed.length > 0 || linesChanged) && <p className="muted small">
               {[changed.length > 0 && `${changed.length} field${changed.length === 1 ? "" : "s"} corrected`,
                 reboxed.length > 0 && `${reboxed.length} box${reboxed.length === 1 ? "" : "es"} redrawn`,
                 linesChanged && "line items corrected"].filter(Boolean).join(", ")}
               ; only these are sent, the old values and boxes are kept, and the next invoice from this vendor is read with them in mind.</p>}
-            {!settled && lowUntouched.length > 0 && <p className="muted small">
+            {lowUntouched.length > 0 && <p className="muted small">
               Approving also confirms {lowUntouched.length === 1 ? "the low-confidence field" : `the ${lowUntouched.length} low-confidence fields`} you left as read
               ({lowUntouched.map(label).join(", ")}). Correct any that are wrong first.</p>}
-            {!settled && <Controls invoice={invoice} busy={busy} onRecorded={onDecided} />}
+            <Controls invoice={invoice} busy={busy} onRecorded={onDecided} />
             <label className="field">
               <span className="field-label">Note</span>
               <input value={note} onChange={(e) => setNote(e.target.value)}
-                placeholder={!settled && controls.needsReason.length ? "Needed to approve: why you are approving past what was found" : "Optional — what you checked, or why you rejected it"} />
+                placeholder={controls.needsReason.length ? "Needed to approve: why you are approving past what was found" : "Optional: what you checked, or why you are rejecting it"} />
             </label>
             {result && <div className={`banner ${result.ok ? "ok" : "error"}`}>{result.text}</div>}
             <div className="actions">
               {(changed.length > 0 || reboxed.length > 0 || linesChanged || confirmedNow.size > 0) && (
                 <button type="button" className="ghost" disabled={busy} onClick={undoAll}>↺ Undo all changes</button>
               )}
-              {!settled && (changed.length > 0 || reboxed.length > 0 || linesChanged || confirmedNow.size > 0) && (
+              {(changed.length > 0 || reboxed.length > 0 || linesChanged || confirmedNow.size > 0) && (
                 <button type="button" className="ghost" disabled={busy} onClick={() => void decide("save")}>Save corrections only</button>
               )}
               <button className="primary" disabled={busy} onClick={() => void decide("approve")}>
                 {busy ? "Recording…" : s.payable === false ? "Approve to file" : "Approve for payment"}
               </button>
-              <button className="ghost" disabled={busy} onClick={() => void decide("reject")}>Reject</button>
+              {!rejecting && <button className="ghost" disabled={busy} onClick={() => setRejecting({})}>Reject…</button>}
             </div>
-            <p className="muted small">Approving records the decision and files the PDF to Processed once every approval it needs is in. Whoever changes
-              who is paid or how much cannot approve; save those corrections for an approver. Nothing is paid or sent to an ERP from here.</p>
+            {rejecting && <RejectForm busy={busy} policy={approvalPolicy} initial={rejecting} onCancel={() => setRejecting(null)}
+              onReject={(code, why) => void decide("reject", why, code)} />}
+            <div className="decide-note">
+              <strong>Approve</strong> records your decision. Once every approval it needs is in, the PDF moves to Processed
+              and, when the invoice has a NetSuite PO, the vendor bill is made in NetSuite from that PO.
+              Whoever changes who is paid or how much cannot approve; save those corrections for someone else to approve.
+              <br /><strong>Reject</strong> means this invoice will not be paid:
+              <ul>
+                <li>the PDF moves to the Exceptions folder;</li>
+                <li>you choose why and say what is wrong; your name, the time, the reason and your note go in the audit log;</li>
+                <li>it goes to the person who handles that reason (set on the Approval policy page) and stays open until they resolve it;</li>
+                <li>for most reasons the agent drafts the follow-up (to the vendor, or an internal task); nothing is sent until a person sends it;</li>
+                <li>it is final. To process it again, put the PDF back in the New Invoices folder; it comes back held as a duplicate of the rejected one.</li>
+              </ul>
+              Nothing is paid from this app: NetSuite pays the bill as it pays any other.
+            </div>
+              </>
+            )}
           </div>
           )}
         </section>
@@ -752,7 +817,7 @@ function Controls({ invoice, busy, onRecorded }: { invoice: Invoice; busy: boole
   if (!c.approvals.length && !c.bankHold && !c.correctedPayment.length) return null;
   return (
     <div className="controls small">
-      {c.approvals.length > 0 && <p>Approved so far by {c.approvals.map((a) => `${a.by}${a.role ? ` (${a.role})` : ""}`).join(", ")}; a second, different approver is needed.</p>}
+      {c.approvals.length > 0 && <p>Approved so far by {c.approvals.map((a) => `${a.by}${a.role ? ` (${ROLE_NAME[a.role] ?? a.role})` : ""}`).join(", ")}; a second, different approver is needed.</p>}
       {c.correctedPayment.length > 0 && <p className="muted">Changed who is paid or how much, so may not approve: {c.correctedPayment.join(", ")}.</p>}
       {c.bankHold && (c.callBack
         ? <p>Bank details confirmed by call-back: {describeDecision(c.callBack)} by {c.callBack.by}{c.callBack.at ? `, ${new Date(c.callBack.at).toLocaleString()}` : ""}.</p>
@@ -776,6 +841,93 @@ function Controls({ invoice, busy, onRecorded }: { invoice: Invoice; busy: boole
             )}
           </>)}
       {state.text && <div className={`banner ${state.ok ? "ok" : "error"}`}>{state.text}</div>}
+    </div>
+  );
+}
+
+/**
+ * What NetSuite held when the invoice was read: the vendor record and the purchase order with
+ * its lines, beside what the invoice asks for. The checks themselves are findings above; this
+ * is the evidence a reviewer compares against.
+ */
+function NetsuitePanel({ ns, inv, onPosted }: { ns: NonNullable<NonNullable<Invoice["validation"]>["netsuite"]>; inv: Invoice; onPosted: () => Promise<void> }) {
+  const [posting, setPosting] = useState(false);
+  const [postMsg, setPostMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const bill = ns.bill ?? null;
+  const approved = inv.review_state === "approved";
+  async function postAgain() {
+    setPosting(true); setPostMsg(null);
+    try {
+      const r = await postJson<{ ok: boolean; message: string }>("/netsuite-bill", { drive_item_id: inv.drive_item_id });
+      setPostMsg({ ok: !!r.ok, text: r.ok ? `Made ${r.message.replace(/^NetSuite bill /, "bill ")}` : (r.message || "NetSuite did not make the bill") });
+      await onPosted();
+    } catch (e: any) {
+      setPostMsg({ ok: false, text: String(e?.message ?? e) });
+    } finally { setPosting(false); }
+  }
+  const s: any = inv.summary ?? {};
+  const f: any = inv.fields ?? {};
+  const net = typeof f.Inv_Subtotal?.v === "number" ? f.Inv_Subtotal.v : s.total;
+  const po = ns.po;
+  return (
+    <div className="matches netsuite">
+      <h3>In NetSuite</h3>
+      <p className="small">
+        <strong>Vendor:</strong>{" "}
+        {ns.vendor
+          ? <>{ns.vendor.name} <span className="muted">· id {ns.vendor.id}{ns.vendor.currency ? ` · ${ns.vendor.currency}` : ""}{ns.vendor.terms ? ` · ${ns.vendor.terms}` : ""}{ns.vendor.inactive ? " · inactive" : ""}</span></>
+          : <span className="bad">not found</span>}
+      </p>
+      {ns.po_number && !po && <p className="small"><strong>PO {ns.po_number}:</strong> <span className="bad">not found</span></p>}
+      {po && (
+        <>
+          <p className="small">
+            <strong>PO {po.number}</strong> <span className="muted">· {po.status} · {po.vendor ?? "—"}</span><br />
+            {money(po.total, po.currency)} ordered · {money(po.billed, po.currency)} billed · <strong>{money(po.remaining, po.currency)} left</strong>
+            {typeof net === "number" && <> · this invoice {money(net, s.currency)} net</>}
+          </p>
+          <table className="queue">
+            <thead><tr><th>Item</th><th className="num">Qty</th><th className="num">Rate</th><th className="num">Amount</th><th className="num">Billed</th></tr></thead>
+            <tbody>
+              {po.lines.map(([item, memo, qty, rate, amount, billed], i) => (
+                <tr key={i}>
+                  <td>{item || "—"}{memo && <small className="file">{memo}</small>}</td>
+                  <td className="num">{qty ?? "—"}</td>
+                  <td className="num">{rate === null ? "—" : money(rate, po.currency)}</td>
+                  <td className="num">{money(amount, po.currency)}</td>
+                  <td className="num">{billed ?? 0}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {po.lines_total > po.lines.length && <p className="muted small">First {po.lines.length} of {po.lines_total} lines.</p>}
+          {po.also && <p className="muted small">More than one NetSuite PO has this number; the first is shown.</p>}
+        </>
+      )}
+      {approved && (
+        <div className="ns-bill">
+          {bill?.id ? (
+            <p className="small"><strong>Vendor bill:</strong>{" "}
+              <a href={netsuiteBillUrl(bill.id)} target="_blank" rel="noreferrer">{bill.number || `bill ${bill.id}`}</a>
+              <span className="muted">{bill.ref ? ` · ${bill.ref}` : ""}{bill.status ? ` · ${bill.status}` : ""}
+                {typeof bill.total === "number" ? ` · ${money(bill.total, po?.currency ?? s.currency)}` : ""}{bill.at ? ` · made ${new Date(bill.at).toLocaleString()}` : ""}</span>
+              {bill.paid ? <span className="good">{` · paid${bill.paid_at ? ` (seen ${new Date(bill.paid_at).toLocaleDateString()})` : ""}`}</span> : null}
+              {bill.missing ? <span className="bad"> · no longer in NetSuite</span> : null}
+              {bill.checked_at ? <span className="muted">{` · checked ${new Date(bill.checked_at).toLocaleString()}`}</span> : null}</p>
+          ) : (
+            <>
+              <p className="small"><strong>Vendor bill:</strong>{" "}
+                <span className="bad">{bill?.error ? (bill.skipped ? bill.error : `not made. ${bill.error}`) : "not made yet"}</span></p>
+              {po && !bill?.skipped && (
+                <div className="actions">
+                  <button className="ghost" disabled={posting} onClick={() => void postAgain()}>{posting ? "Asking NetSuite…" : "Post to NetSuite"}</button>
+                </div>
+              )}
+            </>
+          )}
+          {postMsg && <div className={`banner ${postMsg.ok ? "ok" : "error"}`}>{postMsg.text}</div>}
+        </div>
+      )}
     </div>
   );
 }

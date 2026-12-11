@@ -90,6 +90,7 @@ export default function Assistant({ invoices, onChanged }: {
     <>
       <button
         className={`copilot-launch ${open ? "is-open" : ""}`}
+        data-tour="assistant"
         aria-expanded={open}
         aria-haspopup="dialog"
         aria-label="Ask Tray"

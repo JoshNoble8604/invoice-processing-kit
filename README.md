@@ -29,10 +29,10 @@ Exceptions (held for a person, or unreadable)        ◄── review app (Helix
 
 | Path | What it is |
 |---|---|
-| `tray/invoice-processing.project.json` | The Tray project: 10 workflows, 6 data table definitions, the FIN-API operation. No credentials or data. |
+| `tray/invoice-processing.project.json` | The Tray project: 17 workflows, 8 data table definitions, the FIN-API operation. No credentials or data. |
 | `tray/install.mjs` | Installs it into your workspace (see why below). |
 | `tray/config.example.json` | The settings you fill in. |
-| `app/` | The Helix review app (React + Helix functions), with its tests. |
+| `app/` | The Helix review app (React + Helix functions), with its tests. `app/tray/` and `app/build/tray/` are the readable source of every Tray script step (`app/tools/tray-step.mjs compose <block>[+<step file>]` prints a step's script). |
 | `samples/` | 16 synthetic invoices, each built to produce one outcome, and what to expect. |
 
 ## What you need
@@ -47,6 +47,10 @@ Exceptions (held for a person, or unreadable)        ◄── review app (Helix
 - A SharePoint document library and a Tray **SharePoint** authentication that can read and
   write it.
 - Node 22 or later, and the Helix CLI (`npm i -g @trayai/helix-cli`, then `helix login`).
+- **NetSuite**, with two Tray authentications on the same account: a **NetSuite** (REST, token-based)
+  one, for the PO and vendor checks, the vendor bill and its payment status; and a **NetSuite SOAP**
+  one, for taking invoice PDFs off NetSuite tickets. The integration role needs SuiteQL, purchase
+  orders, vendors, vendor bills, SOAP web services and File Cabinet view.
 - Optional, for Ask Tray: an Anthropic API key held as a Tray **Anthropic** authentication.
 
 ### Where to find each id
@@ -89,12 +93,14 @@ Create an empty project in your workspace (Projects → Add project), then:
 ```
 TRAY_API_TOKEN=<token> node tray/install.mjs \
   --workspace <workspace id> --project <project id> \
-  --sharepoint-auth <SharePoint authentication id> --config tray/config.json \
+  --sharepoint-auth <SharePoint authentication id> \
+  --netsuite-auth <NetSuite REST authentication id> --netsuite-soap-auth <NetSuite SOAP authentication id> \
+  --config tray/config.json \
   [--region us1|eu1|ap1|ap2]
 ```
 
 Why a script and not Tray's Import: an import brings the workflows and their settings but not
-the data tables, and the workflows address table columns by id. The script creates the six
+the data tables, and the workflows address table columns by id. The script creates the
 tables in your project, points every reference at them, then imports. It also adds the
 FIN-API operation. If that last part is refused, add it by hand: project → Operations → Create,
 name `financeapi`, `POST /finance-api`, workflow *Invoices - Review app connection (FIN-API)*.
@@ -239,3 +245,50 @@ standard Tray step.
   line, all of which were checked, is kept in `Evidence/<file id>.json`, and the review app
   shows them all.
 - These are reference implementations: review and adapt them before production use.
+
+
+## NetSuite
+
+The NetSuite workflows come switched off, like every triggered workflow.
+
+| Workflow | What it does |
+|---|---|
+| FIN-NS | Called while an invoice is read. Looks up the PO it names (line by line) and the vendor. A vendor not in NetSuite, or a PO that doesn't match, holds the invoice. |
+| FIN-NSB | Called on approval. Makes the vendor bill from the PO. Its external id is the invoice's, so it is never made twice. |
+| FIN-NSPAY | Hourly. Brings each bill's status, and its payment, back to the invoice. |
+| FIN-REREAD-ONE | Checks an invoice against NetSuite again after someone corrects its vendor or PO. |
+| FIN-NSIN | Every 15 minutes. Takes invoices that arrive on NetSuite tickets (see below). |
+
+### Invoices that arrive on NetSuite tickets (FIN-NSIN)
+
+When an email-capture job makes a support case from an emailed invoice, NetSuite files the PDF
+in the File Cabinet, usually in **Attachments Received** (folder `-10`). Each run, FIN-NSIN:
+
+1. Asks NetSuite (SuiteQL) for PDFs in that folder, with the email and case each came on.
+2. Gets each new one's contents over SOAP. No RESTlet or script needs deploying in NetSuite.
+3. Puts it in New Invoices as `NS <file id> - <name>.pdf`. From there it is read, checked,
+   reviewed and, on approval, billed like any other invoice.
+4. Records it in the `netsuite_intake` table, so no file is ever taken twice. Delete a file's row
+   to take it again.
+
+To switch it on:
+1. Find your capture folder's internal id (Documents → Files → File Cabinet; hover the folder).
+2. Open FIN-NSIN → step **What to ask NetSuite**, and set its `folders` variable (comma-separated
+   ids; default `-10`) and `limit` (files per run; default 10).
+3. Switch the workflow on.
+
+In the app, set your NetSuite account id in `app/lib/review.ts` (`NETSUITE_APP`) so the
+links to bills open in your account.
+
+To try it on one folder first, run it from the Tray builder with the trigger input
+`{"folders": "<folder id>", "limit": 1}`.
+
+The link from each file to its case uses the case's email (message → case). Check that
+`case_ref` in `netsuite_intake` shows the case on your account: case setups differ.
+
+## Rejections
+
+A reject needs a reason and a note of at least 10 characters. Each reason has an owner, set in
+the app's Approval policy, and a next step. For most reasons, FIN-REJECT drafts the follow-up to
+the vendor, or the internal note, using Tray's Merlin AI. Nothing is sent from Tray: the owner
+copies the draft. Bank-detail rejections only ever get an internal call-back note.

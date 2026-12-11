@@ -1,27 +1,34 @@
+import Help from "./Help";
 import { useEffect, useMemo, useState } from "react";
 import { getJson, postJson } from "./api";
+import { REJECT_REASONS, reasonOf } from "@project/lib/rejections";
 import type { Invoice } from "@project/lib/review";
 
-// Approval policy: who may correct, approve and administer invoices. FIN-API keeps each saved
-// version as a row it never edits and refuses every approval if the record does not add up;
-// this page only edits a draft and sends it. Approval limits are set at intake (project
-// settings), so they are shown here, not edited.
+// Approval policy: who may do what. Four roles: AP user (reviewer), manager (approver), rules
+// editor, admin. FIN-API keeps each saved version as a row it never edits and refuses every
+// approval if the record does not add up; this page only edits a draft and sends it. Approval
+// limits are changed on the Rules page, so they are shown here, not edited.
 
-type Role = "admin" | "approver" | "reviewer";
-type PolicyDoc = { admins: string[]; approvers: string[]; reviewers: "*" | string[]; two_approvers_above: number; names: Record<string, string> };
+type Role = "admin" | "approver" | "reviewer" | "";
+type PolicyDoc = { admins: string[]; approvers: string[]; reviewers: "*" | string[]; two_approvers_above: number; names: Record<string, string>; rules_editors?: string[];
+  /** Who handles each kind of rejection (reason code -> user id); unset: any manager (any admin for an admin's reason). */
+  reject_owners?: Record<string, string> };
 type HistoryEntry = { version: number; saved_by: string; saved_at: string; note: string; reset: boolean; changes: string[] };
 export type PolicyView = {
   ok: boolean; source: "table" | "settings"; version: number; problem: string; policy: PolicyDoc | null;
   saved_by: string; saved_at: string; history: HistoryEntry[]; settings_admins: string[]; limits: Record<string, number>;
-  you: { id: string; role: string; settings_admin: boolean; can_edit: boolean };
+  you: { id: string; role: string; settings_admin: boolean; can_edit: boolean; rules_editor?: boolean };
 };
-type Person = { id: string; name: string; role: Role };
+type Person = { id: string; name: string; role: Role; rules: boolean };
 
-const ROLE_TEXT: Record<Role, string> = {
-  reviewer: "Reviewer: corrects and saves, records bank call-backs",
-  approver: "Approver: approves up to the limit, rejects",
-  admin: "Admin: approves any amount, changes this policy",
-};
+/** What each role is called in the app. The stored names (reviewer, approver) are FIN-API's. */
+export const ROLE_NAME: Record<string, string> = { reviewer: "AP user", approver: "Manager", admin: "Admin", "": "No invoice role" };
+const ROLE_TEXT: Array<[string, string]> = [
+  ["AP user", "works the queue: corrects and saves, checks reads, uploads, records bank call-backs, and approves an invoice once nothing holds it (no finding left, within the limit)"],
+  ["Manager", "everything an AP user does, rejects, and approves past a finding with a reason, up to the limit"],
+  ["Rules editor", "changes the Fields and Rules pages (mapping, limits, which findings only warn). Decides nothing unless also given an invoice role"],
+  ["Admin", "everything: approves above the limit, changes this policy, fields and rules"],
+];
 const ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
 
 function when(iso: string): string {
@@ -32,11 +39,14 @@ function when(iso: string): string {
 function peopleOf(p: PolicyDoc | null): Person[] {
   if (!p) return [];
   const name = (id: string) => p.names?.[id] ?? "";
-  return [
-    ...p.admins.map((id) => ({ id, name: name(id), role: "admin" as Role })),
-    ...p.approvers.map((id) => ({ id, name: name(id), role: "approver" as Role })),
-    ...(Array.isArray(p.reviewers) ? p.reviewers.map((id) => ({ id, name: name(id), role: "reviewer" as Role })) : []),
+  const editors = p.rules_editors ?? [];
+  const list: Person[] = [
+    ...p.admins.map((id) => ({ id, name: name(id), role: "admin" as Role, rules: true })),
+    ...p.approvers.map((id) => ({ id, name: name(id), role: "approver" as Role, rules: editors.includes(id) })),
+    ...(Array.isArray(p.reviewers) ? p.reviewers.map((id) => ({ id, name: name(id), role: "reviewer" as Role, rules: editors.includes(id) })) : []),
   ];
+  editors.filter((id) => !list.some((x) => x.id === id)).forEach((id) => list.push({ id, name: name(id), role: "", rules: true }));
+  return list;
 }
 
 export async function loadPolicy(): Promise<{ view: PolicyView | null; message: string }> {
@@ -48,15 +58,28 @@ export async function loadPolicy(): Promise<{ view: PolicyView | null; message: 
   }
 }
 
-export default function Policy({ invoices, onBack, onChanged }: { invoices: Invoice[]; onBack: () => void; onChanged: (v: PolicyView) => void }) {
+export default function Policy({ invoices, limitsInForce, onBack, onChanged }: { invoices: Invoice[]; limitsInForce?: Record<string, number>; onBack: () => void; onChanged: (v: PolicyView) => void }) {
   const [view, setView] = useState<PolicyView | null>(null);
   const [error, setError] = useState("");
   const [people, setPeople] = useState<Person[]>([]);
   const [anyone, setAnyone] = useState(true);
   const [two, setTwo] = useState(10);
+  const [owners, setOwners] = useState<Record<string, string>>({});
   const [note, setNote] = useState("");
-  const [add, setAdd] = useState<Person>({ id: "", name: "", role: "reviewer" });
+  const [add, setAdd] = useState<Person>({ id: "", name: "", role: "reviewer", rules: false });
   const [saving, setSaving] = useState(false);
+  // People with access to this app in Helix Access Control, offered by name when adding someone.
+  const [members, setMembers] = useState<Array<{ id: string; name: string }>>([]);
+  const [membersNote, setMembersNote] = useState("");
+  useEffect(() => {
+    void getJson<{ ok: boolean; message: string; all_workspace_members: boolean; members: Array<{ id: string; name: string }> }>("/members")
+      .then((r) => {
+        if (!r.ok) { setMembersNote(`The access list could not be read (${r.message}); add people by user id.`); return; }
+        setMembers(r.members);
+        if (r.all_workspace_members) setMembersNote("Everyone in the Tray workspace can also open the app; only people added by name in Access Control are listed here.");
+      })
+      .catch((e) => setMembersNote(`The access list could not be read (${(e as Error).message}); add people by user id.`));
+  }, []);
   const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null);
 
   function show(v: PolicyView) {
@@ -64,6 +87,7 @@ export default function Policy({ invoices, onBack, onChanged }: { invoices: Invo
     setPeople(peopleOf(v.policy));
     setAnyone(v.policy ? v.policy.reviewers === "*" : true);
     setTwo(v.policy?.two_approvers_above ?? 10);
+    setOwners(v.policy?.reject_owners ?? {});
     onChanged(v);
   }
   async function refresh() {
@@ -90,7 +114,14 @@ export default function Policy({ invoices, onBack, onChanged }: { invoices: Invo
     reviewers: anyone ? "*" : people.filter((p) => p.role === "reviewer").map((p) => p.id),
     two_approvers_above: two,
     names: Object.fromEntries(people.filter((p) => p.name.trim()).map((p) => [p.id, p.name.trim()])),
+    rules_editors: people.filter((p) => p.rules && p.role !== "admin").map((p) => p.id),
+    // Only owners who still hold a role that may handle the reason.
+    reject_owners: Object.fromEntries(Object.entries(owners).filter(([code, id]) => {
+      const p = people.find((x) => x.id === id);
+      return !!p && (p.role === "admin" || (p.role === "approver" && reasonOf(code).owner_role === "approver"));
+    })),
   };
+  const roleless = people.some((p) => !p.role && !p.rules);
   const noAdmin = draft.admins.length === 0;
   const dropsSelf = !!view && !view.you.settings_admin && !draft.admins.includes(view.you.id);
 
@@ -98,7 +129,7 @@ export default function Policy({ invoices, onBack, onChanged }: { invoices: Invo
     const id = add.id.trim();
     if (!ID_RE.test(id)) { setResult({ ok: false, text: "That is not a user id (letters, digits, - and _)." }); return; }
     setPeople((list) => [...list.filter((p) => p.id !== id), { ...add, id, name: add.name.trim() }]);
-    setAdd({ id: "", name: "", role: "reviewer" });
+    setAdd({ id: "", name: "", role: "reviewer", rules: false });
     setResult(null);
   }
 
@@ -121,14 +152,23 @@ export default function Policy({ invoices, onBack, onChanged }: { invoices: Invo
   return (
     <main className="metrics policy">
       <div className="metrics-head">
-        <button className="link" onClick={onBack}>← Back to the queue</button>
-        <h1>Approval policy</h1>
+        <h1>Approval policy <Help title="Approval policy">
+          <p>Who may do what with an invoice.</p>
+          <ul>
+            <li><strong>AP user</strong>: works the queue, corrects reads, uploads, and approves an invoice once nothing holds it and it is within the limit.</li>
+            <li><strong>Manager</strong>: everything an AP user does, plus rejecting, and approving past a finding with a reason, up to the limit.</li>
+            <li><strong>Admin</strong>: everything, including this page.</li>
+            <li><strong>Rules editor</strong>: may change the fields and rules, whatever their invoice role.</li>
+          </ul>
+          <p>Whoever changed a field that decides who is paid or how much (vendor, amounts, bank details, remit-to address) may not approve that invoice. Far above the limit, it needs two approvers. If the policy fails its check, approvals stop until it is fixed: the app never guesses who may approve.</p>
+        </Help></h1>
         {view && (
           <p className="muted small">
             {view.source === "settings"
               ? "Taken from the project settings: no version has been saved here yet."
               : `Version ${view.version}${view.saved_by ? `, saved by ${label(view.saved_by)}` : ""}${view.saved_at ? ` on ${when(view.saved_at)}` : ""}.`}
-            {" "}You are {view.you.role ? `${view.you.role === "admin" ? "an" : "a"} ${view.you.role}` : "not on this policy"}
+            {" "}You are {view.you.role ? `${view.you.role === "admin" || view.you.role === "reviewer" ? "an" : "a"} ${ROLE_NAME[view.you.role]}` : "not in an invoice role"}
+            {view.you.rules_editor && view.you.role !== "admin" ? ", and may change fields and rules" : ""}
             {view.you.settings_admin ? ", and an admin named in the project settings" : ""}.
           </p>
         )}
@@ -148,7 +188,7 @@ export default function Policy({ invoices, onBack, onChanged }: { invoices: Invo
           <section className="panel">
             <h2>People</h2>
             <table className="people">
-              <thead><tr><th>Name</th><th>User id</th><th>Role</th><th /></tr></thead>
+              <thead><tr><th>Name</th><th>User id</th><th>Invoice role</th><th>Fields and rules</th><th /></tr></thead>
               <tbody>
                 {people.map((p, i) => (
                   <tr key={p.id}>
@@ -160,63 +200,102 @@ export default function Policy({ invoices, onBack, onChanged }: { invoices: Invo
                     <td>{editable
                       ? <select aria-label={`Role for ${p.id}`} value={p.role}
                           onChange={(e) => setPeople((l) => l.map((x, j) => (j === i ? { ...x, role: e.target.value as Role } : x)))}>
-                          <option value="admin">Admin</option><option value="approver">Approver</option><option value="reviewer">Reviewer</option>
+                          <option value="admin">Admin</option><option value="approver">Manager</option><option value="reviewer">AP user</option><option value="">No invoice role</option>
                         </select>
-                      : p.role}</td>
-                    <td>{editable && <button className="link" onClick={() => setPeople((l) => l.filter((_, j) => j !== i))}>Remove</button>}</td>
+                      : ROLE_NAME[p.role]}</td>
+                    <td>{p.role === "admin" ? <span className="muted">Yes (admin)</span> : editable
+                      ? <label className="check-line"><input type="checkbox" checked={p.rules} aria-label={`${p.id} may change fields and rules`}
+                          onChange={(e) => setPeople((l) => l.map((x, j) => (j === i ? { ...x, rules: e.target.checked } : x)))} /> Rules editor</label>
+                      : p.rules ? "Rules editor" : <span className="muted">—</span>}</td>
+                    <td className="row-action">{editable && <button className="ghost small" onClick={() => setPeople((l) => l.filter((_, j) => j !== i))}>Remove</button>}</td>
                   </tr>
                 ))}
-                {!people.length && <tr><td colSpan={4} className="muted">Nobody is listed.</td></tr>}
+                {!people.length && <tr><td colSpan={5} className="muted">Nobody is listed.</td></tr>}
               </tbody>
             </table>
 
             {editable && (
               <div className="add-person">
+                {members.some((m) => !people.some((p) => p.id === m.id)) && (
+                  <select aria-label="Someone with access to this app" value=""
+                    onChange={(e) => { const m = members.find((x) => x.id === e.target.value); if (m) setAdd({ ...add, id: m.id, name: m.name }); }}>
+                    <option value="">Pick someone with access…</option>
+                    {members.filter((m) => !people.some((p) => p.id === m.id)).map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+                  </select>
+                )}
                 <input aria-label="User id" placeholder="User id" value={add.id} list="seen-ids"
                   onChange={(e) => setAdd({ ...add, id: e.target.value })} />
                 <datalist id="seen-ids">{seen.map((id) => <option key={id} value={id}>Seen deciding invoices</option>)}</datalist>
                 <input aria-label="Name" placeholder="Name" value={add.name} maxLength={80} onChange={(e) => setAdd({ ...add, name: e.target.value })} />
-                <select aria-label="Role" value={add.role} onChange={(e) => setAdd({ ...add, role: e.target.value as Role })}>
-                  <option value="reviewer">Reviewer</option><option value="approver">Approver</option><option value="admin">Admin</option>
+                <select aria-label="Invoice role" value={add.role} onChange={(e) => setAdd({ ...add, role: e.target.value as Role })}>
+                  <option value="reviewer">AP user</option><option value="approver">Manager</option><option value="admin">Admin</option><option value="">No invoice role</option>
                 </select>
+                <label className="check-line"><input type="checkbox" checked={add.rules || add.role === "admin"} disabled={add.role === "admin"}
+                  onChange={(e) => setAdd({ ...add, rules: e.target.checked })} /> Rules editor</label>
                 <button className="ghost" onClick={addPerson} disabled={!add.id.trim()}>Add</button>
               </div>
             )}
             <p className="muted small">
               Your user id is <code>{view.you.id || "unknown"}</code>{view.you.id && <> <button className="link" onClick={() => void navigator.clipboard?.writeText(view.you.id)}>copy</button></>}.
               Someone who is not listed can send theirs to an admin from this page.
+              {membersNote && <> {membersNote}</>}
             </p>
-            <ul className="muted small">{(Object.keys(ROLE_TEXT) as Role[]).map((r) => <li key={r}>{ROLE_TEXT[r]}</li>)}</ul>
+            <ul className="muted small role-list">{ROLE_TEXT.map(([r, t]) => <li key={r}><strong>{r}:</strong> {t}</li>)}</ul>
           </section>
 
           <section className="panel">
             <h2>Rules</h2>
             <label className="check-line">
               <input type="checkbox" checked={anyone} disabled={!editable} onChange={(e) => setAnyone(e.target.checked)} />
-              <span>Anyone signed in to the app may correct and save invoices (otherwise only listed reviewers)</span>
+              <span>Anyone signed in to the app is an AP user (otherwise only the people listed)</span>
             </label>
             <label className="field-line">
-              <span>Two approvers, one of them an admin, above</span>
+              <span>Two approvals, one of them an admin's, above</span>
               <input type="number" min={1} max={1000} step={1} value={two} disabled={!editable}
                 onChange={(e) => setTwo(Number(e.target.value))} style={{ width: 80 }} />
               <span>× the approval limit</span>
             </label>
             <h2>Approval limits</h2>
             <table className="limits"><tbody>
-              {Object.entries(view.limits).map(([c, n]) => <tr key={c}><td>{c}</td><td>{n.toLocaleString()}</td></tr>)}
+              {Object.entries(limitsInForce ?? view.limits).map(([c, n]) => <tr key={c}><td>{c}</td><td>{n.toLocaleString()}</td></tr>)}
             </tbody></table>
-            <p className="muted small">Set in the project settings (auto_approve_limit) and applied when an invoice is read; not changed here.</p>
+            <p className="muted small">Changed on the Rules page by a rules editor or an admin, and applied when an invoice is read and when it is approved.</p>
 
             {editable && (
               <div className="save-line">
                 <input aria-label="Why" placeholder="Why (kept in the history)" value={note} maxLength={200} onChange={(e) => setNote(e.target.value)} />
-                <button className="primary" onClick={() => void save()} disabled={saving || noAdmin || dropsSelf}>{saving ? "Saving…" : "Save new version"}</button>
+                <button className="primary" onClick={() => void save()} disabled={saving || noAdmin || dropsSelf || roleless}>{saving ? "Saving…" : "Save new version"}</button>
+                {roleless && <span className="muted small">Give everyone listed an invoice role or the rules editor box.</span>}
                 {noAdmin && <span className="muted small">Keep at least one admin.</span>}
                 {dropsSelf && <span className="muted small">You cannot take away your own admin role.</span>}
               </div>
             )}
           </section>
 
+          <section className="panel wide">
+            <h2>Who handles rejections</h2>
+            <p className="muted small">Each rejection goes to the person chosen for its reason, who resolves it with what was done.
+              Left as "any manager", every manager sees it in Rejections to resolve. The read-too-wrong reason goes to admins.</p>
+            <table className="owners">
+              <tbody>
+                {REJECT_REASONS.map((r) => {
+                  const choices = people.filter((p) => p.role === "admin" || (p.role === "approver" && r.owner_role === "approver"));
+                  return (
+                    <tr key={r.code}>
+                      <td>{r.label}{r.agent ? <small className="muted"> · agent drafts the follow-up</small> : null}</td>
+                      <td>
+                        <select disabled={!editable} value={owners[r.code] ?? ""}
+                          onChange={(e) => setOwners((o) => { const n = { ...o }; if (e.target.value) n[r.code] = e.target.value; else delete n[r.code]; return n; })}>
+                          <option value="">{r.owner_role === "admin" ? "Any admin" : "Any manager"}</option>
+                          {choices.map((p) => <option key={p.id} value={p.id}>{p.name || p.id}{p.role === "admin" ? " (admin)" : ""}</option>)}
+                        </select>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </section>
           <section className="panel wide">
             <h2>History</h2>
             {view.history.length ? (

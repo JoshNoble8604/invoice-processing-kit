@@ -3,8 +3,6 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
 import * as rules from "../lib/validation.js";
-// The Tray step sources live with the pipeline, not in this kit; these run only beside them.
-const hasTraySteps = (await import("node:fs")).existsSync("build/tray");
 
 // The approval policy kept as numbered versions in a data table, with a fingerprint chain and
 // the last save remembered in workflow storage. Anything that does not add up stops approvals.
@@ -60,7 +58,7 @@ describe("reading the policy in force", () => {
     const s = v.readPolicyVersions(rows, head, settings);
     expect(s).toMatchObject({ ok: true, source: "table", version: 2, saved_by: "ada" });
     expect(s.policy.approvers).toEqual(["bo", "cy"]);
-    expect(s.history[0]).toMatchObject({ version: 2, note: "Cy joins", changes: ["added cy as approver"] });
+    expect(s.history[0]).toMatchObject({ version: 2, note: "Cy joins", changes: ["added cy as manager"] });
     expect(v.readPolicyVersions([...rows].reverse(), head, settings).version).toBe(2);
   });
 
@@ -117,9 +115,9 @@ describe("saving a new version", () => {
   });
 });
 
-describe.skipIf(!hasTraySteps)("FIN-API script-1 with the policy", () => {
-  const block = hasTraySteps ? readFileSync("build/tray/FIN-API.read-action.js", "utf8") : "";
-  const step = hasTraySteps ? readFileSync("tray/FIN-API.read-action-step.js", "utf8") : "";
+describe("FIN-API script-1 with the policy", () => {
+  const block = readFileSync("build/tray/FIN-API.read-action.js", "utf8");
+  const step = readFileSync("tray/FIN-API.read-action-step.js", "utf8");
   const run = (input: Record<string, unknown>) => {
     const sandbox: Record<string, any> = { exports: {} };
     vm.createContext(sandbox);
@@ -153,5 +151,19 @@ describe.skipIf(!hasTraySteps)("FIN-API script-1 with the policy", () => {
     expect(decide.policy_problem).toMatch(/changed outside the app/);
     const refused = run({ t: { body: { action: "policy_save", user: "eve", policy: p1, expect_version: 1 } }, policy: settings, policy_rows: [row], policy_head: save.policy_out.head });
     expect(refused.policy_out).toMatchObject({ ok: false, code: "BROKEN", event: { outcome: "refused", by: "eve" } });
+  });
+});
+
+describe("who handles rejections (policy.reject_owners)", async () => {
+  const v: any = await import("../lib/validation.js");
+  const base = { admins: ["ad"], approvers: ["mg"], reviewers: ["rv"] };
+  it("keeps a manager or admin per reason, and refuses an AP user or an unknown reason", () => {
+    expect(v.cleanPolicy({ ...base, reject_owners: { math: "mg", read_wrong: "ad", po_missing: "" } }).policy.reject_owners).toEqual({ math: "mg", read_wrong: "ad" });
+    expect(v.cleanPolicy({ ...base, reject_owners: { math: "rv" } }).error).toMatch(/manager or admin/);
+    expect(v.cleanPolicy({ ...base, reject_owners: { read_wrong: "mg" } }).error).toMatch(/an admin/);
+    expect(v.cleanPolicy({ ...base, reject_owners: { nope: "mg" } }).error).toMatch(/Not a rejection reason/);
+  });
+  it("says who rejections now go to", () => {
+    expect(v.policyChanges(base, { ...base, reject_owners: { math: "mg" } })).toContain('"Does not add up" rejections go to mg');
   });
 });

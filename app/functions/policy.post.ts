@@ -14,6 +14,9 @@ export const input = z.object({
     reviewers: z.union([z.literal("*"), z.array(id).max(200)]),
     two_approvers_above: z.number().min(1).max(1000),
     names: z.record(z.string(), z.string().max(80)).default({}),
+    // Listed here or zod drops them: rules editors, and who handles each kind of rejection.
+    rules_editors: z.array(id).max(200).optional(),
+    reject_owners: z.record(z.string().max(40), id).optional(),
   }),
   // The version the admin was looking at; FIN-API refuses the save if it has changed since.
   expect_version: z.number().int().min(0),
