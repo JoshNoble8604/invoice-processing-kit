@@ -142,6 +142,16 @@ describe("vendor bill on approval", () => {
     // Approved by the pipeline (FIN-P) bills the same as approved by a person.
     expect(v.netsuiteBillPlan(rowOf({ "NGVEEZ-QZYAXK": "auto_approved" })).post).toBe(true);
     expect(v.netsuiteBillPlan(rowOf({ "NGVEEZ-QZYAXK": "pending" })).post).toBe(false);
+    // A different currency on the PO: no bill, and the reason says so (fail closed).
+    const val = JSON.parse(props()["OZLW2E-6OGXGW"] as string);
+    val.netsuite.po.currency = "DKK";
+    const usd = { ...JSON.parse(props()["MYO6LG-5WW64X"] as string), currency: "USD" };
+    const cur = v.netsuiteBillPlan(rowOf({ "OZLW2E-6OGXGW": JSON.stringify(val), "MYO6LG-5WW64X": JSON.stringify(usd) }));
+    expect(cur.post).toBe(false);
+    expect(cur.reason).toMatch(/is in USD but PO .* is in DKK/);
+    // The same currency still bills.
+    val.netsuite.po.currency = "usd";
+    expect(v.netsuiteBillPlan(rowOf({ "OZLW2E-6OGXGW": JSON.stringify(val), "MYO6LG-5WW64X": JSON.stringify(usd) })).post).toBe(true);
     expect(v.netsuiteBillPlan(rowOf({ "KA4QOA-PX5KWB": JSON.stringify(fields("115", 9000)) })).reason).toMatch(/more than is left/);
     const noPo = v.netsuiteBillPlan(rowOf({ "OZLW2E-6OGXGW": JSON.stringify({ netsuite: { po_number: null, po: null } }) }));
     expect(noPo.post).toBe(false);

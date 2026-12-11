@@ -2299,6 +2299,13 @@ function netsuiteBillPlan(row) {
   }
   var f = row.fields || {};
   var fv = function (k) { var e = f[INVOICE_FIELDS[k]]; return e && typeof e === 'object' ? e.v : e; };
+  // Fail closed on currency: the bill takes the PO's currency, so a USD invoice on a DKK PO would be
+  // billed as DKK at the invoice's number (2026-12-11, approved past PO_CURRENCY_MISMATCH).
+  var invCur = String(s.currency || fv('currency') || '').trim().toUpperCase(), poCur = String(po.currency || '').trim().toUpperCase();
+  if (invCur && poCur && invCur !== poCur) {
+    return none('The invoice is in ' + invCur + ' but PO ' + (po.number || ns.po_number) + ' is in ' + poCur
+      + ', so no bill was made: correct the PO or enter the bill in NetSuite');
+  }
   var net = parseMoney(fv('subtotal'));
   if (net === null) { net = typeof s.total === 'number' ? s.total : parseMoney(fv('total')); }
   if (net === null || net <= 0) { return none('The invoice has no amount to bill'); }
