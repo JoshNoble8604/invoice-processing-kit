@@ -3,11 +3,12 @@
 //
 //   TRAY_API_TOKEN=... node tray/install.mjs --workspace <id> --project <id> \
 //     --sharepoint-auth <id> --netsuite-auth <id> --netsuite-soap-auth <id> \
-//     --config tray/config.json [--region us1]
+//     --outlook-auth <id> --config tray/config.json [--region us1]
 //
 // The NetSuite authentications: a NetSuite (REST, token-based) one for the PO and vendor checks,
 // the vendor bill and its payment status; a NetSuite (SOAP web services) one, on the same account,
-// for taking invoice PDFs off NetSuite tickets (FIN-NSIN).
+// for taking invoice PDFs off NetSuite tickets (FIN-NSIN). The Microsoft Outlook one reads the AP
+// mailbox (FIN-MAIL).
 //
 // Tray's project import brings the workflows and their Configuration data, but not the
 // data tables: the workflows would still point at tables in our workspace. So this script
@@ -94,6 +95,7 @@ if (!need.ok) fail(`Tray refused the import file (HTTP ${need.status}): ${JSON.s
 // Which argument answers each authentication the import asks for. Both NetSuite connectors use
 // the "netsuite" service; the SOAP one is the older service version (below 5).
 const authArg = (r) => r.service.name === "sharepoint" ? "sharepoint-auth"
+  : r.service.name === "microsoft-outlook" ? "outlook-auth"
   : r.service.name === "netsuite" ? (Number(r.service.version) < 5 ? "netsuite-soap-auth" : "netsuite-auth") : null;
 const authResolution = need.data.authenticationsRequirements.map((r) => {
   const arg = authArg(r);

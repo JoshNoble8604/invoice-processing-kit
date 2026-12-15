@@ -14,5 +14,8 @@
   "archive_folder_id": "id of Invoice Archive",
   "archive_after_days": "90",
   "netsuite_restlet_url": "",
-  "netsuite_pdf_folder_id": ""
+  "netsuite_pdf_folder_id": "",
+  "mail_mailbox": "",
+  "mail_intake_folder": "AP Invoices",
+  "mail_own_addresses": ""
 }

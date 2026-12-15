@@ -51,6 +51,8 @@ Exceptions (held for a person, or unreadable)        ◄── review app (Helix
   one, for the PO and vendor checks, the vendor bill and its payment status; and a **NetSuite SOAP**
   one, for taking invoice PDFs off NetSuite tickets. The integration role needs SuiteQL, purchase
   orders, vendors, vendor bills, SOAP web services and File Cabinet view.
+- **Microsoft 365**, for email intake: a Tray **Microsoft Outlook** authentication that can read and
+  move mail in the AP mailbox (its own, or a shared mailbox it has access to).
 - Optional, for Ask Tray: an Anthropic API key held as a Tray **Anthropic** authentication.
 
 ### Where to find each id
@@ -90,6 +92,9 @@ Copy `tray/config.example.json` to `tray/config.json` and fill it in:
 | `archive_after_days` | How long a settled invoice stays whole in the table before it is archived (default 90) |
 | `netsuite_restlet_url` | Empty, unless you deploy the NetSuite RESTlet (see NetSuite) |
 | `netsuite_pdf_folder_id` | Without the RESTlet: the File Cabinet folder for invoice PDFs linked on bills (see NetSuite); empty puts no PDF on bills |
+| `mail_mailbox` | The AP mailbox's address if it is a shared mailbox; empty reads the Outlook authentication's own mailbox |
+| `mail_intake_folder` | The mail folder invoices arrive in, at most two levels deep (e.g. `AP Invoices` or `AP Invoices/Staging`). It needs three subfolders: **Processed**, **Not invoices** and **Check** |
+| `mail_own_addresses` | Addresses the mailbox sends from, comma-separated: mail from these is never taken |
 
 ## 3. Install the Tray project
 
@@ -100,6 +105,7 @@ TRAY_API_TOKEN=<token> node tray/install.mjs \
   --workspace <workspace id> --project <project id> \
   --sharepoint-auth <SharePoint authentication id> \
   --netsuite-auth <NetSuite REST authentication id> --netsuite-soap-auth <NetSuite SOAP authentication id> \
+  --outlook-auth <Microsoft Outlook authentication id> \
   --config tray/config.json \
   [--region us1|eu1|ap1|ap2]
 ```
@@ -117,7 +123,8 @@ The script prints the FIN-API address. Keep it for step 5.
 1. Project → **API Management → Access control**: create a client, allow it the `financeapi`
    operation, then create a client token for it and copy the token.
 2. Switch on **Invoices - Hourly inbox check (FIN-SCHED)** and **Invoices - Review app
-   connection (FIN-API)**. The installer leaves the other callable workflows on and every
+   connection (FIN-API)**. For email intake, create the mail folder and its three subfolders
+   (Settings), then switch on **Invoices - Take invoices from the AP mailbox (FIN-MAIL)**. The installer leaves the other callable workflows on and every
    triggered workflow off.
 3. Check the token reaches FIN-API:
 
@@ -234,6 +241,7 @@ standard Tray step.
 | Invoices - Read the fields and check the rules (WF-I) | Callable | The AI field read and every rule |
 | Invoices - Read a document with Merlin IDP (FIN-OCR) | Callable | OCR (tables) into words, boxes and confidences |
 | Invoices - List invoices on file (FIN-LIST) | Callable | Every invoice already on file, for the duplicate, paid and bank checks |
+| Invoices - Take invoices from the AP mailbox (FIN-MAIL) | Schedule, every 5 minutes | Sorts each email in the mail folder with AI: invoices and credit notes go to New Invoices, statements and the like to Not invoices, anything unsure to Check |
 | Invoices - Review app connection (FIN-API) | API operation | List, decide, correct, check and sweep, for the app |
 
 ## Things to know
