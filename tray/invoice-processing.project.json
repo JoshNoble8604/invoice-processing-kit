@@ -26,6 +26,7 @@
         "netsuite_restlet_url": "",
         "netsuite_pdf_folder_id": "",
         "mail_mailbox": "",
+        "field_settings_head_key": "field_settings_head",
         "mail_intake_folder": "AP Invoices",
         "mail_own_addresses": "",
         "mail_intake_columns": "{\"message_key\":\"ND2OW4-522WG6\",\"received_at\":\"YKYRLJ-KG38DV\",\"from_address\":\"PW8LXZ-J2GPYJ\",\"from_name\":\"OBY4LK-YKLRAQ\",\"subject\":\"NGYY2L-DGAWPY\",\"route\":\"KB2ZQY-DDGRO2\",\"kind\":\"PO4JG5-6AKRJO\",\"confidence\":\"KAK65A-JNAK8N\",\"files_json\":\"Y6AGA2-GK68KZ\",\"folder\":\"OBGAA5-OROZPW\",\"at\":\"YEQ6YY-BEZRJX\",\"detail\":\"OV3PL6-G5QLPW\"}"
@@ -91,6 +92,7 @@
           "netsuite_restlet_url": "",
           "netsuite_pdf_folder_id": "",
           "mail_mailbox": "",
+          "field_settings_head_key": "field_settings_head",
           "mail_intake_folder": "AP Invoices",
           "mail_own_addresses": "",
           "mail_intake_columns": "{\"message_key\":\"ND2OW4-522WG6\",\"received_at\":\"YKYRLJ-KG38DV\",\"from_address\":\"PW8LXZ-J2GPYJ\",\"from_name\":\"OBY4LK-YKLRAQ\",\"subject\":\"NGYY2L-DGAWPY\",\"route\":\"KB2ZQY-DDGRO2\",\"kind\":\"PO4JG5-6AKRJO\",\"confidence\":\"KAK65A-JNAK8N\",\"files_json\":\"Y6AGA2-GK68KZ\",\"folder\":\"OBGAA5-OROZPW\",\"at\":\"YEQ6YY-BEZRJX\",\"detail\":\"OV3PL6-G5QLPW\"}"
@@ -1655,6 +1657,7 @@
           "netsuite_restlet_url": "",
           "netsuite_pdf_folder_id": "",
           "mail_mailbox": "",
+          "field_settings_head_key": "field_settings_head",
           "mail_intake_folder": "AP Invoices",
           "mail_own_addresses": "",
           "mail_intake_columns": "{\"message_key\":\"ND2OW4-522WG6\",\"received_at\":\"YKYRLJ-KG38DV\",\"from_address\":\"PW8LXZ-J2GPYJ\",\"from_name\":\"OBY4LK-YKLRAQ\",\"subject\":\"NGYY2L-DGAWPY\",\"route\":\"KB2ZQY-DDGRO2\",\"kind\":\"PO4JG5-6AKRJO\",\"confidence\":\"KAK65A-JNAK8N\",\"files_json\":\"Y6AGA2-GK68KZ\",\"folder\":\"OBGAA5-OROZPW\",\"at\":\"YEQ6YY-BEZRJX\",\"detail\":\"OV3PL6-G5QLPW\"}"
@@ -5259,6 +5262,7 @@
           "netsuite_restlet_url": "",
           "netsuite_pdf_folder_id": "",
           "mail_mailbox": "",
+          "field_settings_head_key": "field_settings_head",
           "mail_intake_folder": "AP Invoices",
           "mail_own_addresses": "",
           "mail_intake_columns": "{\"message_key\":\"ND2OW4-522WG6\",\"received_at\":\"YKYRLJ-KG38DV\",\"from_address\":\"PW8LXZ-J2GPYJ\",\"from_name\":\"OBY4LK-YKLRAQ\",\"subject\":\"NGYY2L-DGAWPY\",\"route\":\"KB2ZQY-DDGRO2\",\"kind\":\"PO4JG5-6AKRJO\",\"confidence\":\"KAK65A-JNAK8N\",\"files_json\":\"Y6AGA2-GK68KZ\",\"folder\":\"OBGAA5-OROZPW\",\"at\":\"YEQ6YY-BEZRJX\",\"detail\":\"OV3PL6-G5QLPW\"}"
@@ -5572,6 +5576,7 @@
           "netsuite_restlet_url": "",
           "netsuite_pdf_folder_id": "",
           "mail_mailbox": "",
+          "field_settings_head_key": "field_settings_head",
           "mail_intake_folder": "AP Invoices",
           "mail_own_addresses": "",
           "mail_intake_columns": "{\"message_key\":\"ND2OW4-522WG6\",\"received_at\":\"YKYRLJ-KG38DV\",\"from_address\":\"PW8LXZ-J2GPYJ\",\"from_name\":\"OBY4LK-YKLRAQ\",\"subject\":\"NGYY2L-DGAWPY\",\"route\":\"KB2ZQY-DDGRO2\",\"kind\":\"PO4JG5-6AKRJO\",\"confidence\":\"KAK65A-JNAK8N\",\"files_json\":\"Y6AGA2-GK68KZ\",\"folder\":\"OBGAA5-OROZPW\",\"at\":\"YEQ6YY-BEZRJX\",\"detail\":\"OV3PL6-G5QLPW\"}"
@@ -5686,6 +5691,7 @@
           "netsuite_restlet_url": "",
           "netsuite_pdf_folder_id": "",
           "mail_mailbox": "",
+          "field_settings_head_key": "field_settings_head",
           "mail_intake_folder": "AP Invoices",
           "mail_own_addresses": "",
           "mail_intake_columns": "{\"message_key\":\"ND2OW4-522WG6\",\"received_at\":\"YKYRLJ-KG38DV\",\"from_address\":\"PW8LXZ-J2GPYJ\",\"from_name\":\"OBY4LK-YKLRAQ\",\"subject\":\"NGYY2L-DGAWPY\",\"route\":\"KB2ZQY-DDGRO2\",\"kind\":\"PO4JG5-6AKRJO\",\"confidence\":\"KAK65A-JNAK8N\",\"files_json\":\"Y6AGA2-GK68KZ\",\"folder\":\"OBGAA5-OROZPW\",\"at\":\"YEQ6YY-BEZRJX\",\"detail\":\"OV3PL6-G5QLPW\"}"
@@ -6172,6 +6178,7 @@
           "netsuite_restlet_url": "",
           "netsuite_pdf_folder_id": "",
           "mail_mailbox": "",
+          "field_settings_head_key": "field_settings_head",
           "mail_intake_folder": "AP Invoices",
           "mail_own_addresses": "",
           "mail_intake_columns": "{\"message_key\":\"ND2OW4-522WG6\",\"received_at\":\"YKYRLJ-KG38DV\",\"from_address\":\"PW8LXZ-J2GPYJ\",\"from_name\":\"OBY4LK-YKLRAQ\",\"subject\":\"NGYY2L-DGAWPY\",\"route\":\"KB2ZQY-DDGRO2\",\"kind\":\"PO4JG5-6AKRJO\",\"confidence\":\"KAK65A-JNAK8N\",\"files_json\":\"Y6AGA2-GK68KZ\",\"folder\":\"OBGAA5-OROZPW\",\"at\":\"YEQ6YY-BEZRJX\",\"detail\":\"OV3PL6-G5QLPW\"}"
@@ -6358,8 +6365,8 @@
       "group": "7bf70827-020d-476e-a60a-9d61200efd94",
       "creator": "00000000-0000-0000-0000-000000000000",
       "version": {
-        "id": "13f78257-d95e-4483-aa1e-911686ef26c9",
-        "created": "2026-12-15T16:17:44.827952Z"
+        "id": "b605b917-023d-45cf-a259-69ecd88b0cd1",
+        "created": "2026-12-15T17:14:57.468260Z"
       },
       "title": "Invoices - Review app connection (FIN-API)",
       "description": "The review app's only way into Tray. Lists the invoices to review, saves reviewers' corrections and decisions, files approved invoices, and keeps the approval policy. Every decision is checked against the payment controls (who may approve what, two approvers for large amounts, no approving your own changes, bank changes need a call-back) and recorded in the audit log, whether it was allowed or refused.",
@@ -6384,6 +6391,7 @@
           "netsuite_restlet_url": "",
           "netsuite_pdf_folder_id": "",
           "mail_mailbox": "",
+          "field_settings_head_key": "field_settings_head",
           "mail_intake_folder": "AP Invoices",
           "mail_own_addresses": "",
           "mail_intake_columns": "{\"message_key\":\"ND2OW4-522WG6\",\"received_at\":\"YKYRLJ-KG38DV\",\"from_address\":\"PW8LXZ-J2GPYJ\",\"from_name\":\"OBY4LK-YKLRAQ\",\"subject\":\"NGYY2L-DGAWPY\",\"route\":\"KB2ZQY-DDGRO2\",\"kind\":\"PO4JG5-6AKRJO\",\"confidence\":\"KAK65A-JNAK8N\",\"files_json\":\"Y6AGA2-GK68KZ\",\"folder\":\"OBGAA5-OROZPW\",\"at\":\"YEQ6YY-BEZRJX\",\"detail\":\"OV3PL6-G5QLPW\"}"
@@ -10220,15 +10228,18 @@
           },
           "operation": "get",
           "output_schema": {},
-          "error_handling": {},
+          "error_handling": {
+            "target": null,
+            "strategy": null
+          },
           "properties": {
             "scope": {
               "type": "string",
               "value": "Account"
             },
             "key": {
-              "type": "string",
-              "value": "field_settings_head"
+              "type": "jsonpath",
+              "value": "$.config.field_settings_head_key"
             },
             "default_value": {
               "type": "object",
@@ -10244,15 +10255,18 @@
           },
           "operation": "set",
           "output_schema": {},
-          "error_handling": {},
+          "error_handling": {
+            "target": null,
+            "strategy": null
+          },
           "properties": {
             "scope": {
               "type": "string",
               "value": "Account"
             },
             "key": {
-              "type": "string",
-              "value": "field_settings_head"
+              "type": "jsonpath",
+              "value": "$.config.field_settings_head_key"
             },
             "value": {
               "type": "jsonpath",
@@ -11086,8 +11100,8 @@
       "group": "ff1d8063-1160-4110-9541-9a0cbb718260",
       "creator": "00000000-0000-0000-0000-000000000000",
       "version": {
-        "id": "bff63516-0b45-46bb-8fd7-bbf9ec7fe261",
-        "created": "2026-12-10T23:15:19.071621Z"
+        "id": "5b622242-ba2e-4212-89c2-3c8ea4157ad5",
+        "created": "2026-12-15T17:15:00.414583Z"
       },
       "title": "Invoices - Read the fields and check the rules (WF-I)",
       "description": "The AI reads the invoice fields (vendor, numbers, dates, amounts, bank details, line items) from the OCR text, then every field is checked against the rules: required fields, totals adding up, dates, tax, our own company names, the approval limit. If the amounts do not add up, the AI reads them a second time, and that read is kept only if it adds up.",
@@ -11112,6 +11126,7 @@
           "netsuite_restlet_url": "",
           "netsuite_pdf_folder_id": "",
           "mail_mailbox": "",
+          "field_settings_head_key": "field_settings_head",
           "mail_intake_folder": "AP Invoices",
           "mail_own_addresses": "",
           "mail_intake_columns": "{\"message_key\":\"ND2OW4-522WG6\",\"received_at\":\"YKYRLJ-KG38DV\",\"from_address\":\"PW8LXZ-J2GPYJ\",\"from_name\":\"OBY4LK-YKLRAQ\",\"subject\":\"NGYY2L-DGAWPY\",\"route\":\"KB2ZQY-DDGRO2\",\"kind\":\"PO4JG5-6AKRJO\",\"confidence\":\"KAK65A-JNAK8N\",\"files_json\":\"Y6AGA2-GK68KZ\",\"folder\":\"OBGAA5-OROZPW\",\"at\":\"YEQ6YY-BEZRJX\",\"detail\":\"OV3PL6-G5QLPW\"}"
@@ -11703,15 +11718,18 @@
           },
           "operation": "get",
           "output_schema": {},
-          "error_handling": {},
+          "error_handling": {
+            "target": null,
+            "strategy": null
+          },
           "properties": {
             "scope": {
               "type": "string",
               "value": "Account"
             },
             "key": {
-              "type": "string",
-              "value": "field_settings_head"
+              "type": "jsonpath",
+              "value": "$.config.field_settings_head_key"
             },
             "default_value": {
               "type": "object",
@@ -11768,6 +11786,7 @@
           "netsuite_restlet_url": "",
           "netsuite_pdf_folder_id": "",
           "mail_mailbox": "",
+          "field_settings_head_key": "field_settings_head",
           "mail_intake_folder": "AP Invoices",
           "mail_own_addresses": "",
           "mail_intake_columns": "{\"message_key\":\"ND2OW4-522WG6\",\"received_at\":\"YKYRLJ-KG38DV\",\"from_address\":\"PW8LXZ-J2GPYJ\",\"from_name\":\"OBY4LK-YKLRAQ\",\"subject\":\"NGYY2L-DGAWPY\",\"route\":\"KB2ZQY-DDGRO2\",\"kind\":\"PO4JG5-6AKRJO\",\"confidence\":\"KAK65A-JNAK8N\",\"files_json\":\"Y6AGA2-GK68KZ\",\"folder\":\"OBGAA5-OROZPW\",\"at\":\"YEQ6YY-BEZRJX\",\"detail\":\"OV3PL6-G5QLPW\"}"
@@ -12016,6 +12035,7 @@
           "netsuite_restlet_url": "",
           "netsuite_pdf_folder_id": "",
           "mail_mailbox": "",
+          "field_settings_head_key": "field_settings_head",
           "mail_intake_folder": "AP Invoices",
           "mail_own_addresses": "",
           "mail_intake_columns": "{\"message_key\":\"ND2OW4-522WG6\",\"received_at\":\"YKYRLJ-KG38DV\",\"from_address\":\"PW8LXZ-J2GPYJ\",\"from_name\":\"OBY4LK-YKLRAQ\",\"subject\":\"NGYY2L-DGAWPY\",\"route\":\"KB2ZQY-DDGRO2\",\"kind\":\"PO4JG5-6AKRJO\",\"confidence\":\"KAK65A-JNAK8N\",\"files_json\":\"Y6AGA2-GK68KZ\",\"folder\":\"OBGAA5-OROZPW\",\"at\":\"YEQ6YY-BEZRJX\",\"detail\":\"OV3PL6-G5QLPW\"}"
@@ -12447,6 +12467,7 @@
           "netsuite_restlet_url": "",
           "netsuite_pdf_folder_id": "",
           "mail_mailbox": "",
+          "field_settings_head_key": "field_settings_head",
           "mail_intake_folder": "AP Invoices",
           "mail_own_addresses": "",
           "mail_intake_columns": "{\"message_key\":\"ND2OW4-522WG6\",\"received_at\":\"YKYRLJ-KG38DV\",\"from_address\":\"PW8LXZ-J2GPYJ\",\"from_name\":\"OBY4LK-YKLRAQ\",\"subject\":\"NGYY2L-DGAWPY\",\"route\":\"KB2ZQY-DDGRO2\",\"kind\":\"PO4JG5-6AKRJO\",\"confidence\":\"KAK65A-JNAK8N\",\"files_json\":\"Y6AGA2-GK68KZ\",\"folder\":\"OBGAA5-OROZPW\",\"at\":\"YEQ6YY-BEZRJX\",\"detail\":\"OV3PL6-G5QLPW\"}"
@@ -12685,6 +12706,7 @@
           "netsuite_restlet_url": "",
           "netsuite_pdf_folder_id": "",
           "mail_mailbox": "",
+          "field_settings_head_key": "field_settings_head",
           "mail_intake_folder": "AP Invoices",
           "mail_own_addresses": "",
           "mail_intake_columns": "{\"message_key\":\"ND2OW4-522WG6\",\"received_at\":\"YKYRLJ-KG38DV\",\"from_address\":\"PW8LXZ-J2GPYJ\",\"from_name\":\"OBY4LK-YKLRAQ\",\"subject\":\"NGYY2L-DGAWPY\",\"route\":\"KB2ZQY-DDGRO2\",\"kind\":\"PO4JG5-6AKRJO\",\"confidence\":\"KAK65A-JNAK8N\",\"files_json\":\"Y6AGA2-GK68KZ\",\"folder\":\"OBGAA5-OROZPW\",\"at\":\"YEQ6YY-BEZRJX\",\"detail\":\"OV3PL6-G5QLPW\"}"
@@ -14501,6 +14523,7 @@
           "netsuite_restlet_url": "",
           "netsuite_pdf_folder_id": "",
           "mail_mailbox": "",
+          "field_settings_head_key": "field_settings_head",
           "mail_intake_folder": "AP Invoices",
           "mail_own_addresses": "",
           "mail_intake_columns": "{\"message_key\":\"ND2OW4-522WG6\",\"received_at\":\"YKYRLJ-KG38DV\",\"from_address\":\"PW8LXZ-J2GPYJ\",\"from_name\":\"OBY4LK-YKLRAQ\",\"subject\":\"NGYY2L-DGAWPY\",\"route\":\"KB2ZQY-DDGRO2\",\"kind\":\"PO4JG5-6AKRJO\",\"confidence\":\"KAK65A-JNAK8N\",\"files_json\":\"Y6AGA2-GK68KZ\",\"folder\":\"OBGAA5-OROZPW\",\"at\":\"YEQ6YY-BEZRJX\",\"detail\":\"OV3PL6-G5QLPW\"}"
@@ -14913,6 +14936,7 @@
           "netsuite_restlet_url": "",
           "netsuite_pdf_folder_id": "",
           "mail_mailbox": "",
+          "field_settings_head_key": "field_settings_head",
           "mail_intake_folder": "AP Invoices",
           "mail_own_addresses": "",
           "mail_intake_columns": "{\"message_key\":\"ND2OW4-522WG6\",\"received_at\":\"YKYRLJ-KG38DV\",\"from_address\":\"PW8LXZ-J2GPYJ\",\"from_name\":\"OBY4LK-YKLRAQ\",\"subject\":\"NGYY2L-DGAWPY\",\"route\":\"KB2ZQY-DDGRO2\",\"kind\":\"PO4JG5-6AKRJO\",\"confidence\":\"KAK65A-JNAK8N\",\"files_json\":\"Y6AGA2-GK68KZ\",\"folder\":\"OBGAA5-OROZPW\",\"at\":\"YEQ6YY-BEZRJX\",\"detail\":\"OV3PL6-G5QLPW\"}"
@@ -16127,6 +16151,7 @@
           "netsuite_restlet_url": "",
           "netsuite_pdf_folder_id": "",
           "mail_mailbox": "",
+          "field_settings_head_key": "field_settings_head",
           "mail_intake_folder": "AP Invoices",
           "mail_own_addresses": "",
           "mail_intake_columns": "{\"message_key\":\"ND2OW4-522WG6\",\"received_at\":\"YKYRLJ-KG38DV\",\"from_address\":\"PW8LXZ-J2GPYJ\",\"from_name\":\"OBY4LK-YKLRAQ\",\"subject\":\"NGYY2L-DGAWPY\",\"route\":\"KB2ZQY-DDGRO2\",\"kind\":\"PO4JG5-6AKRJO\",\"confidence\":\"KAK65A-JNAK8N\",\"files_json\":\"Y6AGA2-GK68KZ\",\"folder\":\"OBGAA5-OROZPW\",\"at\":\"YEQ6YY-BEZRJX\",\"detail\":\"OV3PL6-G5QLPW\"}"
@@ -18012,6 +18037,7 @@
           "netsuite_restlet_url": "",
           "netsuite_pdf_folder_id": "",
           "mail_mailbox": "",
+          "field_settings_head_key": "field_settings_head",
           "mail_intake_folder": "AP Invoices",
           "mail_own_addresses": "",
           "mail_intake_columns": "{\"message_key\":\"ND2OW4-522WG6\",\"received_at\":\"YKYRLJ-KG38DV\",\"from_address\":\"PW8LXZ-J2GPYJ\",\"from_name\":\"OBY4LK-YKLRAQ\",\"subject\":\"NGYY2L-DGAWPY\",\"route\":\"KB2ZQY-DDGRO2\",\"kind\":\"PO4JG5-6AKRJO\",\"confidence\":\"KAK65A-JNAK8N\",\"files_json\":\"Y6AGA2-GK68KZ\",\"folder\":\"OBGAA5-OROZPW\",\"at\":\"YEQ6YY-BEZRJX\",\"detail\":\"OV3PL6-G5QLPW\"}"
@@ -18635,6 +18661,7 @@
           "netsuite_restlet_url": "",
           "netsuite_pdf_folder_id": "",
           "mail_mailbox": "",
+          "field_settings_head_key": "field_settings_head",
           "mail_intake_folder": "AP Invoices",
           "mail_own_addresses": "",
           "mail_intake_columns": "{\"message_key\":\"ND2OW4-522WG6\",\"received_at\":\"YKYRLJ-KG38DV\",\"from_address\":\"PW8LXZ-J2GPYJ\",\"from_name\":\"OBY4LK-YKLRAQ\",\"subject\":\"NGYY2L-DGAWPY\",\"route\":\"KB2ZQY-DDGRO2\",\"kind\":\"PO4JG5-6AKRJO\",\"confidence\":\"KAK65A-JNAK8N\",\"files_json\":\"Y6AGA2-GK68KZ\",\"folder\":\"OBGAA5-OROZPW\",\"at\":\"YEQ6YY-BEZRJX\",\"detail\":\"OV3PL6-G5QLPW\"}"
@@ -19109,6 +19136,7 @@
           "netsuite_restlet_url": "",
           "netsuite_pdf_folder_id": "",
           "mail_mailbox": "",
+          "field_settings_head_key": "field_settings_head",
           "mail_intake_folder": "AP Invoices",
           "mail_own_addresses": "",
           "mail_intake_columns": "{\"message_key\":\"ND2OW4-522WG6\",\"received_at\":\"YKYRLJ-KG38DV\",\"from_address\":\"PW8LXZ-J2GPYJ\",\"from_name\":\"OBY4LK-YKLRAQ\",\"subject\":\"NGYY2L-DGAWPY\",\"route\":\"KB2ZQY-DDGRO2\",\"kind\":\"PO4JG5-6AKRJO\",\"confidence\":\"KAK65A-JNAK8N\",\"files_json\":\"Y6AGA2-GK68KZ\",\"folder\":\"OBGAA5-OROZPW\",\"at\":\"YEQ6YY-BEZRJX\",\"detail\":\"OV3PL6-G5QLPW\"}"
