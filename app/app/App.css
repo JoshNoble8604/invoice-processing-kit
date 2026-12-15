@@ -326,10 +326,10 @@ table.lines tbody tr { cursor: pointer; }
 .checks-run summary { cursor: pointer; font-weight: 600; }
 .checks-run ul { list-style: none; margin: 8px 0; padding: 0; display: grid; gap: 6px; }
 .checks-run .check { display: grid; grid-template-columns: 18px 1fr; gap: 6px; font-size: 13px; line-height: 1.4; }
-.checks-run .mark { font-weight: 700; text-align: center; }
-.checks-run .check.passed .mark { color: #0b7a3e; }
-.checks-run .check.noted .mark { color: #b8860b; }
-.checks-run .check.held .mark { color: #c23a20; }
+.checks-run .check-mark { font-weight: 700; text-align: center; }
+.checks-run .check.passed .check-mark { color: #0b7a3e; }
+.checks-run .check.noted .check-mark { color: #b8860b; }
+.checks-run .check.held .check-mark { color: #c23a20; }
 .checks-none { margin: 10px 0; }
 
 /* A correction reviewers keep making, offered beside the field */

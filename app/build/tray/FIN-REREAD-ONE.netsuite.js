@@ -836,11 +836,6 @@ function netsuiteSnapshot(ns, vendorName) {
   return { po_number: (ns && ns.po_number) || null, po: po, vendor: vendor };
 }
 
-/**
- * Apply what NetSuite holds to an invoice record ({ summary, validation, review_state }).
- * fields is fields_json (for the PO number and subtotal). Returns a new record; the snapshot
- * is kept as validation.netsuite, and the checks as validation.checks.po and .erp_vendor.
- */
 function applyNetsuiteFindings(record, ns, fields) {
   var r = JSON.parse(JSON.stringify(record || {}));
   r.summary = r.summary || {};

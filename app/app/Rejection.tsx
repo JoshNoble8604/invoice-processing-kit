@@ -23,7 +23,7 @@ export function RejectForm({ busy, policy, initial, onCancel, onReject }: {
         <span className="field-label">Why</span>
         <select value={code} onChange={(e) => setCode(e.target.value as RejectCode)}>
           <option value="">Choose a reason…</option>
-          {REJECT_REASONS.map((r) => <option key={r.code} value={r.code}>{r.label}</option>)}
+          {REJECT_REASONS.filter((r) => !r.closes).map((r) => <option key={r.code} value={r.code}>{r.label}</option>)}
         </select>
       </label>
       {reason && (

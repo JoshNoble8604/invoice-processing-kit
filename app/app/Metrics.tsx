@@ -9,7 +9,7 @@ import { countByReason, reasonOf, rejectionOf, rejectionsCsv } from "@project/li
 
 const TITLES: Record<string, string> = {
   OVER_APPROVAL_LIMIT: "Over the approval limit", NO_APPROVAL_LIMIT: "No approval limit for the currency",
-  DUPLICATE_INVOICE: "Duplicate", ALREADY_PAID: "Already paid", PARTLY_PAID: "Partly paid", CREDIT_NOTE_ON_FILE: "Credit note on file",
+  SEVERAL_DOCUMENTS: "Several documents in one PDF", DUPLICATE_INVOICE: "Duplicate", ALREADY_PAID: "Already paid", PARTLY_PAID: "Partly paid", CREDIT_NOTE_ON_FILE: "Credit note on file",
   BANK_DETAILS_CHANGED: "Bank details changed", NEW_BANK_DETAILS: "First bank details", NEW_VENDOR: "New vendor", NOT_A_BILL: "Not a bill",
   DOES_NOT_ADD_UP: "Does not add up", SUSPECTED_MISREAD: "Suspected misread", NOT_ON_PAGE: "Not found on the page",
   TAX_RATE_MISMATCH: "Tax rate mismatch", DUE_DATE_IMPLAUSIBLE: "Implausible due date", DUE_BEFORE_INVOICE: "Due before invoice date",

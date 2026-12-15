@@ -305,7 +305,7 @@ export default function Policy({ invoices, limitsInForce, onBack, onChanged }: {
               Left as "any manager", every manager sees it in Rejections to resolve. The read-too-wrong reason goes to admins.</p>
             <table className="owners">
               <tbody>
-                {REJECT_REASONS.map((r) => {
+                {REJECT_REASONS.filter((r) => !r.closes).map((r) => {
                   const choices = people.filter((p) => p.role === "admin" || (p.role === "approver" && r.owner_role === "approver"));
                   return (
                     <tr key={r.code}>

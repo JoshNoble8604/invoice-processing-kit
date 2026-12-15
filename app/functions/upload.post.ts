@@ -3,6 +3,7 @@ import { z } from "zod";
 import { MAX_UPLOAD_BYTES, uploadName } from "../lib/upload";
 import { callFinApi } from "../lib/finapi";
 import { APP_USERS } from "./_shared/access";
+import { putInInbox } from "./_shared/inbox";
 
 /** Only people holding one of the app's Helix roles (functions/_shared/access.ts). */
 export const access = APP_USERS;
@@ -13,9 +14,7 @@ export const access = APP_USERS;
 // started here by a sweep for this one file (and by SharePoint's change notification).
 // Nothing here reads or routes the invoice.
 //
-// The bytes go to a SharePoint upload session: the session is created through the credential
-// broker (a JSON request), and the URL it returns is pre-authorised for that one file, so the
-// PDF itself is sent with a plain PUT and never passes through the broker.
+// The bytes go to a SharePoint upload session (functions/_shared/inbox.ts).
 //
 // About 4 MB at most: the request carries the file base64-encoded and a function invocation
 // is limited to about 6 MB in all.
@@ -29,8 +28,7 @@ export const output = z.object({ ok: z.boolean(), name: z.string().default(""), 
 
 export default defineFunction<typeof input>(async (ctx) => {
   const c = ctx.config as any;
-  const driveId = String(c?.driveId ?? ""), inbox = String(c?.inboxFolderId ?? "");
-  if (!driveId || !inbox) return { ok: false, name: "", message: "The inbox folder is not configured." };
+  if (!c?.driveId || !c?.inboxFolderId) return { ok: false, name: "", message: "The inbox folder is not configured." };
 
   const bytes = Buffer.from(ctx.input.content_base64, "base64");
   if (bytes.length === 0) return { ok: false, name: "", message: "The file is empty." };
@@ -39,29 +37,9 @@ export default defineFunction<typeof input>(async (ctx) => {
   if (bytes.subarray(0, 5).toString("latin1") !== "%PDF-") return { ok: false, name: "", message: "That is not a PDF." };
 
   const name = uploadName(ctx.input.file_name);
-  const session = await ctx.http.authed("sharepoint").post(
-    `https://graph.microsoft.com/v1.0/drives/${driveId}/items/${inbox}:/${encodeURIComponent(name)}:/createUploadSession`,
-    { body: { item: { "@microsoft.graph.conflictBehavior": "rename" } }, headers: { "content-type": "application/json" }, timeout: 30_000 },
-  ) as any;
-  const sBody = typeof session?.body === "string" ? JSON.parse(session.body || "{}") : session?.body;
-  const uploadUrl = sBody?.uploadUrl;
-  if (session?.status !== 200 || !uploadUrl) {
-    ctx.log.error("Upload session refused", { status: session?.status });
-    return { ok: false, name, message: `SharePoint would not take the file (HTTP ${session?.status ?? "?"}).` };
-  }
-
-  const res = await ctx.http.put(uploadUrl, {
-    body: bytes,
-    headers: { "Content-Range": `bytes 0-${bytes.length - 1}/${bytes.length}` },
-    timeout: 60_000,
-    throwHttpErrors: false,
-  });
-  if (res.status !== 200 && res.status !== 201) {
-    ctx.log.error("Upload failed", { status: res.status });
-    return { ok: false, name, message: `The upload failed (HTTP ${res.status}).` };
-  }
-  const item = (await res.json().catch(() => ({}))) as any;
-  const stored = String(item?.name ?? name);
+  const put = await putInInbox(ctx, name, bytes);
+  if (!put.ok) return { ok: false, name, message: put.message };
+  const stored = put.name;
   ctx.log.info("Invoice uploaded", { name: stored, by: ctx.identity?.user?.id ?? null });
   // Start the pickup now rather than waiting on SharePoint's change notification, which can
   // lag by minutes. FIN-0 claims a file with If-Match, so a late notification cannot process

@@ -1,3 +1,4 @@
+import type { Email } from "./Emails";
 import Help from "./Help";
 import { ROLE_NAME } from "./Policy";
 import { cellNumber, fromRows, moneyIn, lineBalances, linesSum, sameAsRead, toRows, type LineRow } from "@project/lib/lines";
@@ -49,7 +50,16 @@ const MONEY_FINDINGS = new Set(["DUPLICATE_INVOICE", "POSSIBLE_DUPLICATE", "ALRE
 const BUCKET_NAMES: Record<string, string> = { needs_review: "Needs review", needs_approval: "Needs approval", approved: "Approved",
   filed: "Filed", rejected: "Rejected" };
 
-export default function Detail({ invoice, onBack, onDecided, all = [], onOpen, check = null, onChecked, toCheck = null, allChecks, policy: approvalPolicy = null }: {
+// The ledger note is written by FIN-API as "<state> by <Tray user id> at <ISO time>". Show the
+// person's name (the approval policy's names, as the rejection panel uses) and a local time.
+const UUID = /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi;
+const ISO = /\b\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z\b/g;
+export function readableLedgerNote(note: string, names: Record<string, string>): string {
+  return note.replace(UUID, (id) => names[id] || names[id.toLowerCase()] || "a reviewer")
+    .replace(ISO, (t) => new Date(t).toLocaleString());
+}
+
+export default function Detail({ invoice, onBack, onDecided, all = [], onOpen, check = null, onChecked, toCheck = null, allChecks, policy: approvalPolicy = null, email = null }: {
   invoice: Invoice; onBack: () => void; onDecided: () => Promise<void>;
   /** The approval policy and who is signed in: who rejections go to, and who may resolve them. */
   policy?: PolicyView | null;
@@ -61,7 +71,10 @@ export default function Detail({ invoice, onBack, onDecided, all = [], onOpen, c
   toCheck?: number | null;
   /** Every check on file, newest per invoice: corrections made while checking teach suggestions too. */
   allChecks?: Map<string, Check>;
+  /** The email it came in, when FIN-MAIL took it from the AP mailbox. */
+  email?: Email | null;
 }) {
+  const ledgerNames: Record<string, string> = (approvalPolicy as any)?.policy?.names ?? {};
   const s = invoice.summary ?? {};
   const fields = (invoice.fields ?? {}) as Record<string, FieldValue | any>;
   const flaggedRaw = useMemo(() => flaggedFields(invoice), [invoice]);
@@ -365,6 +378,12 @@ export default function Detail({ invoice, onBack, onDecided, all = [], onOpen, c
             {s.invoice_number ? `#${s.invoice_number} · ` : ""}{money(s.total, s.currency)}
             {s.invoice_date ? ` · dated ${s.invoice_date}` : ""}{s.due_date ? ` · due ${s.due_date}` : ""}
           </p>
+          {email && (
+            <p className="muted small">
+              Came by email from {email.from_name ? `${email.from_name} <${email.from_address}>` : email.from_address}
+              {email.subject ? `: “${email.subject}”` : ""}
+            </p>
+          )}
         </div>
         <span className={`state ${invoice.review_state ?? ""}`}>{stateLabel(invoice)}</span>
       </div>
@@ -405,7 +424,7 @@ export default function Detail({ invoice, onBack, onDecided, all = [], onOpen, c
                 onDraw={active && !locked && !busy ? draw : undefined} />
               : <div className="pdf-empty">{pdfError ?? "Loading the PDF…"}</div>}
           </div>
-          {invoice.ledger?.note && <p className="muted small">{invoice.ledger.note}</p>}
+          {invoice.ledger?.note && <p className="muted small">{readableLedgerNote(invoice.ledger.note, ledgerNames)}</p>}
         </section>
 
         <section className="facts" aria-label="What was read">
@@ -444,11 +463,14 @@ export default function Detail({ invoice, onBack, onDecided, all = [], onOpen, c
               )}
             </div>
           )}
+          {!settled && (invoice.validation?.errors ?? []).some((e) => e.code === "SEVERAL_DOCUMENTS") && (invoice.validation?.split?.length ?? 0) > 1 && (
+            <SplitPanel inv={invoice} onSplit={onDecided} />
+          )}
           {invoice.validation?.netsuite && <NetsuitePanel ns={invoice.validation.netsuite} inv={invoice} onPosted={onDecided} />}
           {warnings.length > 0 && (
             <details className="warnings">
               <summary>{warnings.length} note{warnings.length === 1 ? "" : "s"} that did not stop it</summary>
-              <ul>{warnings.map((w, i) => <li key={i}>{w.message}</li>)}</ul>
+              <ul>{warnings.map((w, i) => <li key={i}>{noteText(w, lines.length, words?.line_items?.length ?? 0)}</li>)}</ul>
             </details>
           )}
           <WhatWasChecked view={checked} openByDefault={false} />
@@ -568,7 +590,7 @@ export default function Detail({ invoice, onBack, onDecided, all = [], onOpen, c
             return (
             <details className={`group ${red ? "flagged" : ""}`} open={openGroups.has("Line items")}
               onToggle={(e) => toggleGroup("Line items", (e.currentTarget as HTMLDetailsElement).open)}>
-              <summary><h3>Line items</h3><span className="muted small">{rows.length}</span>
+              <summary><h3>Line items</h3><span className="muted small">{Math.max(rows.length, words?.line_items?.length ?? 0)}</span>
                 {red && <span className="conf flag">don't add up</span>}
                 {(linesChanged || (fields as any).Inv_Line_Items_Review?.by === "human") && <span className="conf human">corrected</span>}</summary>
               <div className="table-wrap">
@@ -643,7 +665,7 @@ export default function Detail({ invoice, onBack, onDecided, all = [], onOpen, c
               <summary><h3>History</h3><span className="muted small">{decisions.length}</span></summary>
               <ul className="history">
                 {decisions.map((d, i) => (
-                  <li key={i}><strong>{describeDecision(d as any)}</strong> by {d.by}{(d as any).role ? ` (${(d as any).role})` : ""} · {new Date(d.at).toLocaleString()}
+                  <li key={i}><strong>{describeDecision(d as any)}</strong> by {ledgerNames[d.by] || d.by}{(d as any).role ? ` (${(d as any).role})` : ""} · {new Date(d.at).toLocaleString()}
                     {d.corrected?.length ? ` · corrected ${d.corrected.map(label).join(", ")}` : ""}
                     {(d as any).confirmed?.length ? ` · confirmed ${(d as any).confirmed.map(label).join(", ")}` : ""}
                     {(d as any).lines_corrected ? " · corrected the line items" : ""}
@@ -754,7 +776,7 @@ function stateLabel(inv: Invoice): string {
 }
 
 const TITLES: Record<string, string> = {
-  NOT_A_BILL: "Not a bill.", DUPLICATE_INVOICE: "Duplicate.", ALREADY_PAID: "Already paid.", BANK_DETAILS_CHANGED: "Bank details changed.",
+  NOT_A_BILL: "Not a bill.", SEVERAL_DOCUMENTS: "Several documents in one PDF.", DUPLICATE_INVOICE: "Duplicate.", ALREADY_PAID: "Already paid.", BANK_DETAILS_CHANGED: "Bank details changed.",
   VENDOR_IS_CUSTOMER: "Vendor looks wrong.", BILLED_TO_OTHER_COMPANY: "Addressed to another company.", POSSIBLE_DUPLICATE: "Possible duplicate.", DOES_NOT_ADD_UP: "Doesn't add up.", SUSPECTED_MISREAD: "Possible misread.",
   OVER_APPROVAL_LIMIT: "Over the approval limit.", DUE_DATE_IMPLAUSIBLE: "Due date looks wrong.", DUE_BEFORE_INVOICE: "Due date looks wrong.",
   TAX_RATE_MISMATCH: "Tax doesn't match its rate.", MISSING_REQUIRED: "Missing.", BAD_DATE: "Unreadable date.",
@@ -781,7 +803,7 @@ function WhatWasChecked({ view, openByDefault }: { view: ReturnType<typeof check
       <ul>
         {view.rows.map((r) => (
           <li key={r.id} className={`check ${r.status}`}>
-            <span className="mark" aria-label={r.status}>{r.status === "passed" ? "✓" : r.status === "noted" ? "!" : "✕"}</span>
+            <span className="check-mark" aria-label={r.status}>{r.status === "passed" ? "✓" : r.status === "noted" ? "!" : "✕"}</span>
             <span><strong>{r.title}</strong>{r.detail && <> {r.detail}</>}</span>
           </li>
         ))}
@@ -850,6 +872,60 @@ function Controls({ invoice, busy, onRecorded }: { invoice: Invoice; busy: boole
  * its lines, beside what the invoice asks for. The checks themselves are findings above; this
  * is the evidence a reviewer compares against.
  */
+/**
+ * A PDF holding several invoices: the page ranges FIN-P found, which the reviewer can change, and
+ * one button that sends each part to New Invoices to be read on its own and closes this one.
+ */
+function SplitPanel({ inv, onSplit }: { inv: Invoice; onSplit: () => Promise<void> }) {
+  const found = inv.validation?.split ?? [];
+  const pageCount = found.length ? found[found.length - 1].to : 0;
+  // Where each part starts; the first always starts at page 1 and each runs to the next start.
+  const [starts, setStarts] = useState<string>(found.map((d) => d.from).join(", "));
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const parsed = starts.split(/[\s,]+/).filter(Boolean).map(Number);
+  const valid = parsed.length >= 2 && parsed[0] === 1 && parsed.every((n, i) => Number.isInteger(n) && n >= 1 && n <= pageCount && (i === 0 || n > parsed[i - 1]));
+  const parts = valid ? parsed.map((from, i) => ({ from, to: i + 1 < parsed.length ? parsed[i + 1] - 1 : pageCount })) : [];
+  const numberAt = (from: number) => found.find((d) => d.from === from)?.number ?? null;
+  async function split() {
+    setBusy(true); setMsg(null);
+    try {
+      const r = await postJson<{ ok: boolean; message: string; names: string[] }>("/split", {
+        drive_item_id: inv.drive_item_id, parts,
+        expect: { review_state: inv.review_state, decisions: (inv.validation?.decisions ?? []).length },
+      });
+      setMsg({ ok: !!r.ok, text: r.message });
+      if (r.ok) await onSplit();
+    } catch (e) {
+      setMsg({ ok: false, text: (e as Error).message });
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <section className="panel split-panel" aria-label="Split this PDF">
+      <h4>This PDF holds {found.length} documents</h4>
+      <p className="small">Each must be read, checked and paid on its own. Split it: each part goes to New Invoices and comes back
+        into the queue as its own invoice, and this one is closed as split.</p>
+      <label className="small">Each part starts on page{" "}
+        <input value={starts} onChange={(e) => setStarts(e.target.value)} aria-label="The page each part starts on" style={{ width: "10em" }} />
+        <span className="muted"> of {pageCount}</span>
+      </label>
+      {valid ? (
+        <ul className="small">
+          {parts.map((p, i) => (
+            <li key={i}>Part {i + 1}: {p.from === p.to ? `page ${p.from}` : `pages ${p.from}–${p.to}`}{numberAt(p.from) ? ` (${numberAt(p.from)})` : ""}</li>
+          ))}
+        </ul>
+      ) : <p className="small bad">List the first page of each part, starting with 1, for example 1, 2, 5.</p>}
+      <button type="button" className="primary" disabled={busy || !valid} onClick={() => void split()}>
+        {busy ? "Splitting…" : `Split into ${parts.length || found.length} invoices`}
+      </button>
+      {msg && <p className={`small ${msg.ok ? "good" : "bad"}`} role="status">{msg.text}</p>}
+    </section>
+  );
+}
+
 function NetsuitePanel({ ns, inv, onPosted }: { ns: NonNullable<NonNullable<Invoice["validation"]>["netsuite"]>; inv: Invoice; onPosted: () => Promise<void> }) {
   const [posting, setPosting] = useState(false);
   const [postMsg, setPostMsg] = useState<{ ok: boolean; text: string } | null>(null);
@@ -933,4 +1009,13 @@ function NetsuitePanel({ ns, inv, onPosted }: { ns: NonNullable<NonNullable<Invo
       )}
     </div>
   );
+}
+
+// The reader's note about long invoices names the 40 lines it kept, but the record can keep fewer
+// (the data-table cell is capped too), so the note is restated from what the page actually holds.
+function noteText(w: { field?: string; message?: string }, kept: number, total: number): string {
+  if (w.field !== "line_items" || !/lines on the invoice/.test(w.message ?? "")) return w.message ?? "";
+  const n = Math.max(total, Number(((w.message ?? "").match(/^(\d+)/) || [])[1]) || 0);
+  return total > kept ? `${n} lines on the invoice, all listed under Line items. All were checked.`
+    : `${n} lines on the invoice; ${kept} are kept on the record. All were checked.`;
 }

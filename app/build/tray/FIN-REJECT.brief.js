@@ -85,6 +85,10 @@ var REJECT_REASONS = [
     next: 'File it where it belongs; nothing to pay.', owner_role: 'approver', agent: null, extraction: false },
   { code: 'read_wrong', label: 'The read is too wrong to correct', about: 'So many values are wrong that correcting it by hand is not worth it.',
     next: 'Logged for improving the read. Read it again once it is improved, or key it by hand.', owner_role: 'admin', agent: null, extraction: true },
+  // Recorded by the app's split, never chosen in the reject form: the PDF held several invoices
+  // and each part was sent back to New Invoices to be read on its own. Settled the moment it is made.
+  { code: 'split', label: 'Split into separate invoices', about: 'The PDF held more than one invoice; each part is read on its own.',
+    next: 'Nothing: each part is in the queue as its own invoice.', owner_role: 'approver', agent: null, extraction: false, closes: true },
   { code: 'other', label: 'Something else', about: 'Say what in the note.', next: 'Read the note and decide.', owner_role: 'approver', agent: null, extraction: false }
 ];
 

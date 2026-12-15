@@ -107,7 +107,9 @@ exports.step = function (input) {
     return r && r.kind === 'signature';
   });
 
-  return {
+  // Several documents in one PDF: the AI reads only the first (firstDocumentOnly); evidence
+  // below stays whole, so the check against what is on file finds them all and holds it to split.
+  return firstDocumentOnly({
     // What the text layer did: used or not, how far it agreed, words confirmed/corrected.
     // First, so it is readable in the execution log before the long fields below.
     text_layer: fixed.report,
@@ -120,5 +122,5 @@ exports.step = function (input) {
     // The contract extraction verbatim, so downstream can store the evidence the portal
     // overlay needs - every word with its box - without a second read.
     evidence: resp
-  };
+  }, resp);
 };

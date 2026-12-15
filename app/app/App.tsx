@@ -5,10 +5,11 @@ import Metrics from "./Metrics";
 import Policy, { loadPolicy, ROLE_NAME, type PolicyView } from "./Policy";
 import Fields, { loadFields, type FieldsView } from "./Fields";
 import Rules from "./Rules";
+import Emails, { loadEmails, type Email } from "./Emails";
 import Assistant from "./Assistant";
 import Help from "./Help";
 import Tour, { markShownThisVisit, setTourOff, shownThisVisit, tourOff } from "./Tour";
-import { BarChart3, Compass, Inbox, CircleX, ListChecks, Moon, PanelLeft, RefreshCw, ShieldCheck, SlidersHorizontal, Sun, Upload, UserRound } from "lucide-react";
+import { BarChart3, Compass, Inbox, CircleX, Mail, ListChecks, Moon, PanelLeft, RefreshCw, ShieldCheck, SlidersHorizontal, Sun, Upload, UserRound } from "lucide-react";
 import { latestChecks, type Check } from "@project/lib/checks";
 import { rejectionsFor } from "@project/lib/rejections";
 import {
@@ -84,9 +85,19 @@ function Workspace() {
   const [tab, setTab] = useState<Tab>("needs_review");
   const [q, setQ] = useState("");
   const [openId, setOpenId] = useState<string | null>(null);
-  type Page = "queue" | "metrics" | "policy" | "fields" | "rules";
+  type Page = "queue" | "metrics" | "policy" | "fields" | "rules" | "emails";
   const [page, setPage] = useState<Page>("queue");
-  const showMetrics = page === "metrics", showPolicy = page === "policy", showFields = page === "fields", showRules = page === "rules";
+  const showMetrics = page === "metrics", showPolicy = page === "policy", showFields = page === "fields", showRules = page === "rules", showEmails = page === "emails";
+  // The emails FIN-MAIL handled: the sidebar badge counts those waiting for a person, and an
+  // invoice that came by email shows who sent it.
+  const [emails, setEmails] = useState<Email[]>([]);
+  useEffect(() => { void loadEmails().then((r) => setEmails(r.emails)); }, []);
+  const emailToCheck = emails.filter((e) => e.route === "check").length;
+  const emailFor = useMemo(() => {
+    const m = new Map<string, Email>();
+    for (const e of emails) for (const f of e.files) if (f.ok && f.drive_item_id) m.set(f.drive_item_id, e);
+    return m;
+  }, [emails]);
   // The sidebar: open on a wide screen, remembered; on a narrow one it slides over the page.
   const narrow = () => window.matchMedia("(max-width: 900px)").matches;
   const [navOpen, setNavOpen] = useState(() => {
@@ -99,6 +110,9 @@ function Workspace() {
     if (!narrow()) { try { localStorage.setItem("finance_nav", next ? "open" : "closed"); } catch { /* storage blocked */ } }
   }
   const go = (p: Page) => { setOpenId(null); setPage(p); if (narrow()) setNavOpen(false); };
+  // A new screen starts at its top: opening an invoice from far down the queue used to open it
+  // part-way down, under the queue's scroll offset, and going back did the same in reverse.
+  useEffect(() => { window.scrollTo(0, 0); }, [openId, page]);
   // The guided tour: once per visit on the queue, once the invoices are in (it points at a row).
   const [tour, setTour] = useState(false);
   // "Don't show the tour" is kept per person on the server, mirrored in this browser for a fast start.
@@ -296,6 +310,7 @@ function Workspace() {
             badgeTitle={`${s.needs_review} need checking`} />
           <SideItem icon={<CircleX />} label="Rejections" active={page === "queue" && tab === "rejections"} onClick={() => { go("queue"); setTab("rejections"); }}
             badge={mineList.length || undefined} badgeTitle={`${mineList.length} rejection${mineList.length === 1 ? "" : "s"} for you to resolve`} />
+          <SideItem icon={<Mail />} label="Emails" active={showEmails} onClick={() => go("emails")} badge={emailToCheck || undefined} />
           <SideItem icon={<BarChart3 />} label="Metrics" active={showMetrics} onClick={() => go("metrics")} />
         </nav>
         <nav className="side-group" aria-label="Settings" data-tour="nav-settings">
@@ -355,7 +370,9 @@ function Workspace() {
         </div>
       )}
 
-      {showPolicy ? (
+      {showEmails ? (
+        <Emails invoices={invoices} onOpen={(id) => { setPage("queue"); setOpenId(id); }} onBack={() => setPage("queue")} onLoaded={setEmails} />
+      ) : showPolicy ? (
         <Policy invoices={invoices} limitsInForce={fieldsView?.ok ? fieldsView.limits_in_force : undefined} onBack={() => setPage("queue")} onChanged={setPolicy} />
       ) : showRules ? (
         <Rules onBack={() => setPage("queue")} onChanged={onFields} />
@@ -372,6 +389,7 @@ function Workspace() {
           all={invoices}
           onOpen={(id) => setOpenId(id)}
           check={checks.get(current.drive_item_id) ?? null}
+          email={emailFor.get(current.drive_item_id) ?? null}
           allChecks={checks}
           onChecked={async () => {
             await loadChecks();

@@ -2,6 +2,7 @@ import { z } from "zod";
 import { defineTool } from "@trayai/helix-sdk";
 import { callFinApi } from "../../lib/finapi";
 import { findInvoice, loadInvoices } from "../../lib/desk";
+import { controlsView } from "../../lib/controls";
 
 // The one write. Approving files the PDF to Processed and rejecting files it to Exceptions,
 // through FIN-API "decide", exactly as the review screen does. Always held for a person.
@@ -24,6 +25,10 @@ export default defineTool({
     const [inv] = findInvoice(await loadInvoices(ctx as any), drive_item_id);
     if (!inv || inv.drive_item_id !== drive_item_id) return { ok: false, message: "No invoice with that drive_item_id." };
     if (inv.review_state !== "pending" && inv.review_state !== "awaiting_approval") return { ok: false, message: `Invoice is ${inv.review_state}, not open.` };
+    // New or changed bank details are never approved from the chat: the call-back is recorded on the
+    // review screen by someone other than the approver, and a person approves it there.
+    if (decision === "approve" && controlsView(inv as any).bankHold)
+      return { ok: false, review_state: inv.review_state, moved_to: null, message: "This invoice has new or changed bank details. Record the call-back on the invoice in the review screen (someone other than the approver), then approve it there." };
     // Attributed to the signed-in Tray user who approved the agent's call.
     const who = (ctx as any).userId ?? (ctx as any).identity?.user?.id ?? "unidentified session";
     const r = await callFinApi<any>(ctx as any, {

@@ -35,7 +35,9 @@ export type Invoice = {
   fields: Record<string, any> | null;
   validation: { errors?: Finding[]; warnings?: Finding[]; low_confidence_fields?: Array<{ field: string; confidence: number; required?: boolean }>;
     review_reason?: string | null; decisions?: Array<{ decision: string; by: string; at: string; note?: string; corrected?: string[] }>;
-    netsuite?: NetsuiteSnapshot | null } | null;
+    netsuite?: NetsuiteSnapshot | null;
+    /** Where each document starts, when FIN-P found several in one PDF (SEVERAL_DOCUMENTS). */
+    split?: Array<{ from: number; to: number; number?: string | null }> } | null;
   review_state: string | null;
   processed_at: string | null;
   ledger: { status?: string; route?: string; note?: string; claimed_at?: string } | null;
@@ -79,7 +81,7 @@ export function bucketOf(inv: Invoice): Bucket {
  * which outranks a size or date hold.
  */
 const SEVERITY: Record<string, number> = {
-  NOT_A_BILL: 0, BANK_DETAILS_CHANGED: 0, DUPLICATE_INVOICE: 1, POSSIBLE_DUPLICATE: 1, ALREADY_PAID: 2, VENDOR_IS_CUSTOMER: 3, BILLED_TO_OTHER_COMPANY: 3,
+  NOT_A_BILL: 0, SEVERAL_DOCUMENTS: 0, BANK_DETAILS_CHANGED: 0, DUPLICATE_INVOICE: 1, POSSIBLE_DUPLICATE: 1, ALREADY_PAID: 2, VENDOR_IS_CUSTOMER: 3, BILLED_TO_OTHER_COMPANY: 3,
   IBAN_CHECKSUM: 4, ROUTING_CHECKSUM: 4, VAT_CHECKSUM: 4, BAD_SORT_CODE: 4,
   DOES_NOT_ADD_UP: 5, SUSPECTED_MISREAD: 5, TAX_RATE_MISMATCH: 5,
   DUE_DATE_IMPLAUSIBLE: 6, DUE_BEFORE_INVOICE: 6, OVER_APPROVAL_LIMIT: 7,
@@ -291,7 +293,7 @@ const BANK = ["Inv_Bank_Name", "Inv_Bank_Account_Number", "Inv_Bank_Sort_Code", 
 // right, and the banner at the top already says what is wrong.
 // The approval limit is policy about the amount, not doubt about how it was read.
 const ABOUT_THE_DOCUMENT = new Set(["DUPLICATE_INVOICE", "POSSIBLE_DUPLICATE", "BILLED_TO_OTHER_COMPANY", "ALREADY_PAID", "PARTLY_PAID", "CREDIT_NOTE_ON_FILE",
-  "OVER_APPROVAL_LIMIT", "NO_APPROVAL_LIMIT", "NOT_A_BILL"]);
+  "OVER_APPROVAL_LIMIT", "NO_APPROVAL_LIMIT", "NOT_A_BILL", "SEVERAL_DOCUMENTS"]);
 
 // Findings that doubt the reading of a field, so a person can confirm the value is right.
 const ABOUT_THE_READ = new Set(["NOT_ON_PAGE", "SUSPECTED_MISREAD", "DOES_NOT_ADD_UP"]);

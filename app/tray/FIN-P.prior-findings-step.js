@@ -10,6 +10,8 @@
  *   repair_note  $.steps.script-6.result.ledger_note    what the ledger note already says
  *   netsuite     $.steps.storage-26.value               FIN-NS's answer: the PO and vendor rows, or
  *                                                       { error } when NetSuite could not be asked
+ *   evidence     $.steps.script-2.result.evidence       every word the recogniser read, with its box:
+ *                                                       a PDF holding several documents is held to be split
  *
  * The rows are read before this run writes its own, so two copies of one invoice processed
  * at the same moment do not see each other.
@@ -49,6 +51,8 @@ exports.step = function (input) {
     : null;
   // NetSuite: the purchase order and the vendor master. Held when it could not be asked.
   if (r) { r = applyNetsuiteFindings(r, input.netsuite, parse(w.fields_json)); }
+  // Several invoices in one PDF: held, with where each starts, for the review app to split.
+  if (r) { r = applySeveralDocumentsFinding(r, input.evidence); }
   var f = (r && r.summary.prior_findings) || {};
   var notes = [];
   if (f.duplicates && f.duplicates.length) { notes.push('duplicate of ' + f.duplicates.join(', ')); }

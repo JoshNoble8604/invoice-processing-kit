@@ -114,7 +114,11 @@ function priorFindings(current, priors, selfId) {
   var key = summaryKey(c);
   var kind = String(c.document_kind || 'invoice');
   // A row taken out of the queue (a test copy) is not on file: it never counts as a duplicate or a payment.
-  var others = (priors || []).filter(function (p) { return p && p.summary && p.drive_item_id !== selfId && p.review_state !== 'withdrawn'; });
+  // Nor is a PDF of several documents: its parts are, once it is split, and part 1 would otherwise
+  // always be a duplicate of the PDF it came from.
+  var others = (priors || []).filter(function (p) {
+    return p && p.summary && p.drive_item_id !== selfId && p.review_state !== 'withdrawn' && !(p.summary.several_documents > 1);
+  });
   var out = { duplicates: [], possible_duplicates: [], paid_by: null, bank_changed_from: null, bank_new: false, vendor_new: false,
     payments: [], credits: [], paid_amount: null, credited_amount: null, balance_owed: null,
     credit_for: [], open_invoices: [], net_owed: null };

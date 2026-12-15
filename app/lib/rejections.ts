@@ -10,7 +10,7 @@ import type { Invoice } from "./review";
 
 export type RejectCode =
   | "po_missing" | "po_mismatch" | "math" | "wrong_entity" | "duplicate" | "bank_details"
-  | "vendor_setup" | "tax_details" | "not_received" | "not_invoice" | "read_wrong" | "other";
+  | "vendor_setup" | "tax_details" | "not_received" | "not_invoice" | "read_wrong" | "split" | "other";
 
 export type RejectReason = {
   code: RejectCode;
@@ -20,6 +20,8 @@ export type RejectReason = {
   owner_role: "approver" | "admin";
   agent: string | null;
   extraction: boolean;
+  /** Recorded by the app (a split), never chosen in the reject form, and settled when made. */
+  closes?: boolean;
 };
 
 export const REJECT_REASONS: RejectReason[] = [
@@ -45,6 +47,8 @@ export const REJECT_REASONS: RejectReason[] = [
     next: "File it where it belongs; nothing to pay.", owner_role: "approver", agent: null, extraction: false },
   { code: "read_wrong", label: "The read is too wrong to correct", about: "So many values are wrong that correcting it by hand is not worth it.",
     next: "Logged for improving the read. Read it again once it is improved, or key it by hand.", owner_role: "admin", agent: null, extraction: true },
+  { code: "split", label: "Split into separate invoices", about: "The PDF held more than one invoice; each part is read on its own.",
+    next: "Nothing: each part is in the queue as its own invoice.", owner_role: "approver", agent: null, extraction: false, closes: true },
   { code: "other", label: "Something else", about: "Say what in the note.", next: "Read the note and decide.", owner_role: "approver", agent: null, extraction: false },
 ];
 

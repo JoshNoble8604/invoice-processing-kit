@@ -1831,7 +1831,11 @@ function priorFindings(current, priors, selfId) {
   var key = summaryKey(c);
   var kind = String(c.document_kind || 'invoice');
   // A row taken out of the queue (a test copy) is not on file: it never counts as a duplicate or a payment.
-  var others = (priors || []).filter(function (p) { return p && p.summary && p.drive_item_id !== selfId && p.review_state !== 'withdrawn'; });
+  // Nor is a PDF of several documents: its parts are, once it is split, and part 1 would otherwise
+  // always be a duplicate of the PDF it came from.
+  var others = (priors || []).filter(function (p) {
+    return p && p.summary && p.drive_item_id !== selfId && p.review_state !== 'withdrawn' && !(p.summary.several_documents > 1);
+  });
   var out = { duplicates: [], possible_duplicates: [], paid_by: null, bank_changed_from: null, bank_new: false, vendor_new: false,
     payments: [], credits: [], paid_amount: null, credited_amount: null, balance_owed: null,
     credit_for: [], open_invoices: [], net_owed: null };
@@ -2143,6 +2147,110 @@ function netsuiteSnapshot(ns, vendorName) {
  * fields is fields_json (for the PO number and subtotal). Returns a new record; the snapshot
  * is kept as validation.netsuite, and the checks as validation.checks.po and .erp_vendor.
  */
+/**
+ * Several documents in one PDF (added 2026-12-15). Vendors and scanners often put a batch of
+ * invoices in one file, and the pipeline reads one invoice per file. A page starts a new
+ * document when its header names a document number ("Invoice no. X", "Credit note number Y",
+ * "Receipt no. Z") other than the one before, or says "Page 1 of N" after other pages. A page
+ * naming no number (a continuation) belongs to the document before it. Only the top half of a
+ * page counts as its header: a number in the body ("Against invoice X", a remittance table)
+ * never starts a document. The same number on every page is one long document.
+ * Returns { pages, documents: [{ from, to, number }] }; documents has one entry for a single
+ * document, and an empty list when there are no page words.
+ */
+var DOC_NUMBER_RE = /\b(?:invoice|inv|credit\s+note|credit|receipt|bill)\s*(?:no\.?|number|num\.?|#)\s*[:#]?\s*([A-Z0-9][A-Z0-9\-\/\.]{2,})/i;
+var PAGE_OF_RE = /\bpage\s+(\d{1,3})\s*(?:of|\/)\s*(\d{1,3})\b/i;
+function documentsInPdf(evidence) {
+  var pages = (evidence && Array.isArray(evidence.pages)) ? evidence.pages : [];
+  var docs = [];
+  pages.forEach(function (p, i) {
+    var n = Number(p && p.number) || i + 1;
+    var words = [];
+    (p && p.blocks || []).forEach(function (b) {
+      (b && b.lines || []).forEach(function (l) {
+        (l && l.words || []).forEach(function (w) {
+          if (w && w.text && w.box && typeof w.box.top === 'number') { words.push(w); }
+        });
+      });
+    });
+    // Visual rows, left to right, as the page prints them: a word whose top is within half a
+    // word's height of the row's joins it.
+    words.sort(function (a, b) { return a.box.top - b.box.top || a.box.left - b.box.left; });
+    var rows = [];
+    words.forEach(function (w) {
+      var r = rows.length ? rows[rows.length - 1] : null;
+      var h = Math.max(Number(w.box.height) || 0, 0.004);
+      if (r && Math.abs(w.box.top - r.top) <= Math.max(h, r.h) * 0.6) { r.words.push(w); }
+      else { rows.push({ top: w.box.top, h: h, words: [w] }); }
+    });
+    var number = null, first = false;
+    rows.forEach(function (r) {
+      var text = r.words.sort(function (a, b) { return a.box.left - b.box.left; }).map(function (w) { return w.text; }).join(' ');
+      if (!number && r.top < 0.5) {
+        var m = DOC_NUMBER_RE.exec(text);
+        if (m && /\d/.test(m[1])) { number = m[1].replace(/[.\-\/]+$/, '').toUpperCase(); }
+      }
+      var pg = PAGE_OF_RE.exec(text);
+      if (pg && Number(pg[1]) === 1) { first = true; }
+    });
+    var cur = docs.length ? docs[docs.length - 1] : null;
+    var starts = !cur || (number && cur.number && number !== cur.number) || (first && (!number || number !== cur.number));
+    if (starts) { docs.push({ from: n, to: n, number: number || null }); }
+    else { cur.to = n; if (!cur.number && number) { cur.number = number; } }
+  });
+  return { pages: pages.length, documents: docs };
+}
+
+/**
+ * What FIN-P's AI read sees of a PDF holding several documents: only the first. Reading three
+ * invoices as one ran the model out of output (a five-page batch, 2026-12-15) and sent the file
+ * to Exceptions with nothing to split. The first document is read; the check against what is on
+ * file (applySeveralDocumentsFinding) then holds it for a person to split, from the full words.
+ * out is script-2's result ({ pages, tables, form_items, layer_text, ... }); returns a copy with
+ * pages and tables of the first document only, no form fields (they carry no page) and no text
+ * layer (it is the whole file's). One document, or none found: out unchanged.
+ */
+function firstDocumentOnly(out, evidence) {
+  var docs = documentsInPdf(evidence).documents;
+  if (docs.length < 2 || !out) { return out; }
+  var first = docs[0];
+  var keep = function (n) { n = Number(n); return n >= first.from && n <= first.to; };
+  var r = {};
+  Object.keys(out).forEach(function (k) { r[k] = out[k]; });
+  r.pages = (out.pages || []).filter(function (p) { return keep(p.number); });
+  r.tables = (out.tables || []).filter(function (t) { return keep(t.pageNumber); });
+  r.form_items = [];
+  r.layer_text = '';
+  r.documents = docs;
+  return r;
+}
+
+/**
+ * Holds an invoice whose PDF holds several documents, with where each starts, so a reviewer can
+ * split it in the review app and have each part read on its own. One document: unchanged.
+ */
+function applySeveralDocumentsFinding(record, evidence) {
+  var found = documentsInPdf(evidence);
+  if (found.documents.length < 2) { return record; }
+  var r = JSON.parse(JSON.stringify(record || {}));
+  r.validation = r.validation || {};
+  var errors = r.validation.errors = r.validation.errors || [];
+  var parts = found.documents.map(function (d) {
+    return (d.from === d.to ? 'page ' + d.from : 'pages ' + d.from + '-' + d.to) + (d.number ? ' (' + d.number + ')' : '');
+  });
+  errors.push({ field: 'invoice_number', code: 'SEVERAL_DOCUMENTS',
+    message: 'This PDF holds ' + found.documents.length + ' documents: ' + parts.join(', ') + ' — split it so each is read on its own',
+    value: String(found.documents.length) });
+  r.validation.split = found.documents.map(function (d) { return { from: d.from, to: d.to, number: d.number }; });
+  // Held first, whatever else holds it: until it is split, nothing else on it can be trusted.
+  r.summary = r.summary || {};
+  r.summary.several_documents = found.documents.length;
+  r.review_state = 'pending';
+  r.summary.route = 'needs_review';
+  r.validation.review_reason = errors[errors.length - 1].message;
+  return r;
+}
+
 function applyNetsuiteFindings(record, ns, fields) {
   var r = JSON.parse(JSON.stringify(record || {}));
   r.summary = r.summary || {};
@@ -2561,6 +2669,363 @@ function netsuiteIntakeRow(item, outcome, driveItemId, detail, now) {
   var v = { file_id: it.file_id, file_name: it.file_name, case_ref: it.case_ref, message_id: it.message_id,
     drive_item_id: driveItemId || '', outcome: outcome, at: now || new Date().toISOString(), detail: String(detail || '').slice(0, 1000) };
   return Object.keys(c).map(function (k) { return { key: c[k], value: String(v[k] === undefined || v[k] === null ? '' : v[k]) }; });
+}
+
+/* ----- Email intake (FIN-MAIL, added 2026-12-15) -----
+ * Invoices that arrive by email. FIN-MAIL reads the watched mailbox folder, screens each new
+ * message cheaply (a PDF attached, not an auto-reply, not our own mail), has the model say what
+ * the email is, and routes it:
+ *   take          the PDFs go to New Invoices, where the ordinary pipeline reads them
+ *   not_invoices  a statement, remittance, reminder or other mail: filed, nothing taken
+ *   check         unsure, or the model's answer was unusable: filed for a person, listed in the app
+ * Nothing is dropped silently: every message gets a mail_intake row and is moved to a folder
+ * that says what happened. The email itself (sender, subject, received) is kept on the row as
+ * evidence for each file taken. Column ids differ per environment, so they come from the
+ * Configuration value mail_intake_columns (a JSON map of the fields below to column ids). */
+var MAIL_INTAKE_FIELDS = ['message_key', 'received_at', 'from_address', 'from_name', 'subject', 'route', 'kind',
+  'confidence', 'files_json', 'folder', 'at', 'detail'];
+var MAIL_INTAKE_DEFAULTS = { limit: 10, max_bytes: 20 * 1024 * 1024, min_confidence: 0.8, body_chars: 3000,
+  folders: { take: 'AP Invoices/Processed', not_invoices: 'AP Invoices/Not invoices', check: 'AP Invoices/Check' } };
+/** What the model may say an email is. Only these two put files into New Invoices. */
+var MAIL_KINDS = { invoice: 'Invoice', credit_note: 'Credit note', statement: 'Statement of account',
+  remittance: 'Remittance advice', reminder: 'Payment reminder or query', not_ap: 'Not for accounts payable' };
+var MAIL_TAKE_KINDS = { invoice: true, credit_note: true };
+
+/** The mail_intake column map: a JSON string or object of field -> column id. Every field must have one. */
+function mailIntakeColumns(v) {
+  var m = v;
+  if (typeof m === 'string') { try { m = JSON.parse(m); } catch (e) { m = null; } }
+  if (!m || typeof m !== 'object') { return null; }
+  for (var i = 0; i < MAIL_INTAKE_FIELDS.length; i++) {
+    if (typeof m[MAIL_INTAKE_FIELDS[i]] !== 'string' || !m[MAIL_INTAKE_FIELDS[i]]) { return null; }
+  }
+  return m;
+}
+
+/** A real PDF attachment (not an inline image), by type or name. */
+function mailIsPdf(a) {
+  if (!a || a.is_inline === true) { return false; }
+  return /pdf/i.test(String(a.content_type || '')) || /\.pdf$/i.test(String(a.name || ''));
+}
+
+var MAIL_AUTO_REPLY = /^\s*(automatic reply|auto[- ]?reply|autoreply|out of (the )?office|undeliverable|delivery status notification|mail delivery (failed|subsystem)|returned mail)\b/i;
+
+/**
+ * The cheap screen, before any model is asked: { decision: 'classify' | 'skip', reason }.
+ * own: addresses this mailbox sends from (its own mail is never an invoice to pay).
+ */
+function mailScreen(msg, own) {
+  var m = msg || {};
+  var from = String(m.from_address || '').trim().toLowerCase();
+  var mine = (Array.isArray(own) ? own : []).map(function (a) { return String(a || '').trim().toLowerCase(); }).filter(Boolean);
+  if (from && mine.indexOf(from) !== -1) { return { decision: 'skip', reason: 'Sent from this mailbox' }; }
+  if (MAIL_AUTO_REPLY.test(String(m.subject || ''))) { return { decision: 'skip', reason: 'An automatic reply' }; }
+  var pdfs = (Array.isArray(m.attachments) ? m.attachments : []).filter(mailIsPdf);
+  if (!pdfs.length) { return { decision: 'skip', reason: 'No PDF attached' }; }
+  return { decision: 'classify', reason: '' };
+}
+
+/* ----- The mailbox through Microsoft Graph (2026-12-15) -----
+ * FIN-MAIL reads the mailbox with the standard Microsoft Outlook connector's raw requests, so the
+ * kit imports into any workspace (the private "Outlook - Custom" connector exists only in ours).
+ * Graph addresses mail folders by id, never by path, and expands one level of subfolders per call,
+ * so the watched folder (mail_intake_folder, e.g. "AP Invoices" or "AP Invoices/Staging") is found
+ * in two lookups: the top folder with its subfolders, then the watched folder's own subfolders
+ * (Processed, Not invoices, Check). A watched folder deeper than two levels is refused.
+ */
+var GRAPH_BASE = 'https://graph.microsoft.com/v1.0';
+
+/** "me", or users/<address> for a shared mailbox (mail_mailbox). */
+function mailGraphPrefix(mailbox) {
+  var m = String(mailbox || '').trim();
+  return GRAPH_BASE + '/' + (m && m.toLowerCase() !== 'me' ? 'users/' + encodeURIComponent(m) : 'me');
+}
+
+function mailFolderPath(folder) {
+  return String(folder || '').split('/').map(function (x) { return x.trim(); }).filter(Boolean);
+}
+
+function odataQuote(s) { return "'" + String(s).replace(/'/g, "''") + "'"; }
+
+/** The first lookup: the top folder of the path, with its subfolders. */
+function mailFolderLookup(mailbox, folder) {
+  var path = mailFolderPath(folder);
+  if (!path.length) { throw new Error('mail_intake_folder is not set in the Configuration data: the mailbox folder to watch, e.g. "AP Invoices"'); }
+  if (path.length > 2) { throw new Error('mail_intake_folder "' + folder + '" is more than two folders deep: use a top-level folder or one folder below it'); }
+  var prefix = mailGraphPrefix(mailbox);
+  return { prefix: prefix, path: path,
+    url: prefix + '/mailFolders?$filter=' + encodeURIComponent('displayName eq ' + odataQuote(path[0])) +
+      '&$select=id,displayName&$expand=' + encodeURIComponent('childFolders($select=id,displayName)') };
+}
+
+function graphList(body) {
+  var b = body && body.response ? body.response.body : body;
+  if (typeof b === 'string') { try { b = JSON.parse(b); } catch (e) { b = null; } }
+  return b && Array.isArray(b.value) ? b.value : (Array.isArray(b) ? b : []);
+}
+
+/** A Graph reply's body, or a stop with Graph's own message when the request failed. */
+function graphBody(reply, what) {
+  var r = reply && reply.response ? reply.response : reply;
+  var code = r && Number(r.status_code);
+  if (code >= 400) {
+    var b = r.body, e = b && b.error ? b.error : null;
+    throw new Error((what || 'The mailbox request') + ' failed (' + code + (e ? ': ' + String(e.message || e.code || '').slice(0, 200) : '') + ')');
+  }
+  return r && r.body !== undefined ? r.body : reply;
+}
+
+function sameName(a, b) { return String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase(); }
+
+/**
+ * After the first lookup: the watched folder's id, and the URLs for its subfolders and its
+ * messages (oldest first, attachment names but not their content). Fails closed: a folder
+ * that is not there stops the run with what to create.
+ */
+function mailWatchedFolder(lookup, top, folder) {
+  var path = lookup.path;
+  var t = graphList(top).filter(function (f) { return sameName(f.displayName, path[0]); })[0];
+  if (!t) { throw new Error('The mailbox has no top-level folder "' + path[0] + '": create it, or set mail_intake_folder to a folder that exists'); }
+  var base = t;
+  if (path.length === 2) {
+    base = (Array.isArray(t.childFolders) ? t.childFolders : []).filter(function (f) { return sameName(f.displayName, path[1]); })[0];
+    if (!base) { throw new Error('The folder "' + path[0] + '" has no subfolder "' + path[1] + '": create it, or change mail_intake_folder'); }
+  }
+  var f = lookup.prefix + '/mailFolders/' + encodeURIComponent(base.id);
+  return { id: base.id,
+    children_url: f + '/childFolders?$select=id,displayName&$top=50',
+    messages_url: f + '/messages?$top=25&$orderby=receivedDateTime%20asc' +
+      '&$select=id,internetMessageId,receivedDateTime,from,subject,body,hasAttachments' +
+      '&$expand=' + encodeURIComponent('attachments($select=name,contentType,size,isInline)') };
+}
+
+/** The ids of the watched folder's Processed, Not invoices and Check subfolders, by leaf name. Fails closed. */
+function mailFolderIds(children) {
+  var list = graphList(children), out = {}, missing = [];
+  Object.keys(MAIL_INTAKE_DEFAULTS.folders).forEach(function (k) {
+    var leaf = MAIL_INTAKE_DEFAULTS.folders[k].split('/').pop();
+    var hit = list.filter(function (f) { return sameName(f.displayName, leaf); })[0];
+    if (hit) { out[leaf] = hit.id; } else { missing.push(leaf); }
+  });
+  if (missing.length) { throw new Error('The watched mail folder needs the subfolders ' + missing.map(function (m) { return '"' + m + '"'; }).join(', ') + ': create them so each email can be filed'); }
+  return out;
+}
+
+/** A Graph message (or attachment) in the shape the intake rules read. Leaves the old connector's shape alone. */
+function mailFromGraph(m) {
+  if (!m || typeof m !== 'object' || (m.receivedDateTime === undefined && m.internetMessageId === undefined)) { return m; }
+  var from = (m.from && m.from.emailAddress) || (m.sender && m.sender.emailAddress) || {};
+  return { id: m.id, internet_message_id: m.internetMessageId, received_at: m.receivedDateTime,
+    from_address: from.address || '', from_name: from.name || '', subject: m.subject || '',
+    body: mailBodyText(m.body),
+    attachments: (Array.isArray(m.attachments) ? m.attachments : []).filter(function (a) { return !(a && a.isInline); }).map(mailAttachmentFromGraph) };
+}
+/** A Graph body as plain text: an HTML body loses its tags, styles and scripts. */
+function mailBodyText(b) {
+  if (!b || typeof b !== 'object') { return String(b || ''); }
+  var c = String(b.content || '');
+  if (!/html/i.test(String(b.contentType || ''))) { return c; }
+  return c.replace(/<(style|script)[^>]*>[\s\S]*?<\/\1>/gi, ' ').replace(/<br\s*\/?>|<\/(p|div|tr|li|h[1-6])>/gi, '\n')
+    .replace(/<[^>]+>/g, ' ').replace(/&nbsp;/gi, ' ').replace(/&amp;/gi, '&').replace(/&lt;/gi, '<').replace(/&gt;/gi, '>')
+    .replace(/&quot;/gi, '"').replace(/&#39;/gi, "'").replace(/[ \t]+/g, ' ').replace(/\n\s*\n+/g, '\n\n').trim();
+}
+function mailAttachmentFromGraph(a) {
+  if (!a || typeof a !== 'object' || (a.contentType === undefined && a.contentBytes === undefined)) { return a; }
+  return { name: a.name, content_type: a.contentType || '', size_bytes: a.size || 0, content_base64: a.contentBytes || '', is_inline: !!a.isInline };
+}
+
+/** The message's requests: its attachments, and the move that files it. */
+function mailMessageUrls(prefix, id) {
+  var m = String(prefix || GRAPH_BASE + '/me') + '/messages/' + encodeURIComponent(String(id || ''));
+  return { attachments_url: m + '/attachments', move_url: m + '/move' };
+}
+
+/** The message's key in mail_intake: its internet message id, which never changes. */
+function mailKey(m) { return String((m && (m.internet_message_id || m.id)) || '').trim().slice(0, 300); }
+
+/**
+ * Which messages to handle this run. messages: List messages' messages; taken: mail_intake
+ * list_rows pages; cols: the column map. A message already in mail_intake is never handled again.
+ * Oldest first, at most limit. Returns { take: [item], waiting }; each item carries its screen.
+ */
+function mailIntakePlan(messages, taken, cols, opts) {
+  var o = opts || {};
+  var cap = typeof o.limit === 'number' && o.limit > 0 ? o.limit : MAIL_INTAKE_DEFAULTS.limit;
+  var keyCol = cols && cols.message_key, seen = {};
+  (taken || []).forEach(function (page) {
+    var list = Array.isArray(page) ? page : (page && typeof page === 'object' ? Object.keys(page).map(function (k) { return page[k]; }) : []);
+    list.forEach(function (r) { var k = keyCol && r && r.properties && r.properties[keyCol]; if (k) { seen[String(k)] = true; } });
+  });
+  var fresh = [];
+  var list = Array.isArray(messages) ? messages : graphList(messages);
+  list.map(mailFromGraph).forEach(function (m) {
+    var key = mailKey(m);
+    if (!key || seen[key] || !m.id) { return; }
+    seen[key] = true;
+    var atts = (Array.isArray(m.attachments) ? m.attachments : []).map(function (a) {
+      return { name: String(a.name || ''), content_type: String(a.content_type || ''), size_bytes: Number(a.size_bytes) || 0 };
+    });
+    var urls = o.prefix ? mailMessageUrls(o.prefix, m.id) : {};
+    fresh.push({ id: String(m.id), key: key, attachments_url: urls.attachments_url || '', move_url: urls.move_url || '',
+      received_at: String(m.received_at || ''), from_address: String(m.from_address || ''),
+      from_name: String(m.from_name || ''), subject: String(m.subject || '').slice(0, 300),
+      body: String(m.body || '').slice(0, MAIL_INTAKE_DEFAULTS.body_chars), attachments: atts,
+      pdfs: atts.filter(mailIsPdf).map(function (a) { return a.name; }), screen: mailScreen(m, o.own) });
+  });
+  fresh.sort(function (a, b) { return String(a.received_at).localeCompare(String(b.received_at)); });
+  return { take: fresh.slice(0, cap), waiting: Math.max(0, fresh.length - cap) };
+}
+
+/** The brief the model reads: what the email says, never anything from us. Plain text. */
+function mailClassifyBrief(item) {
+  var it = item || {};
+  var clean = function (s, n) { return String(s || '').replace(/\r/g, '').replace(/\n{3,}/g, '\n\n').slice(0, n); };
+  return ['From: ' + clean(it.from_name, 120) + ' <' + clean(it.from_address, 200) + '>',
+    'Subject: ' + clean(it.subject, 300),
+    'Attachments: ' + ((it.attachments || []).map(function (a) { return a.name + ' (' + (a.content_type || 'unknown type') + ')'; }).join('; ') || 'none'),
+    '', 'Body:', clean(it.body, MAIL_INTAKE_DEFAULTS.body_chars) || '(empty)'].join('\n');
+}
+
+/**
+ * The model's verdict taken apart, and where the email goes. model: the generation step's
+ * output (or its text). Fails closed: a screened-out email is filed as not_invoices; an answer
+ * that cannot be read, an unknown kind or low confidence goes to check. An attachment the model
+ * did not mention is taken with the rest, so an invoice is never lost to a vague answer.
+ * Returns { route, kind, confidence, reason, take: [attachment names], folder }.
+ */
+function mailClassifyResult(model, item, opts) {
+  var o = opts || {}, it = item || {};
+  var min = typeof o.min_confidence === 'number' ? o.min_confidence : MAIL_INTAKE_DEFAULTS.min_confidence;
+  var folders = MAIL_INTAKE_DEFAULTS.folders;
+  var out = function (route, kind, conf, reason, take) {
+    return { route: route, kind: kind, confidence: conf, reason: String(reason || '').slice(0, 500), take: take || [], folder: folders[route] };
+  };
+  if (it.screen && it.screen.decision === 'skip') { return out('not_invoices', 'not_ap', 1, it.screen.reason); }
+  var text = String(model === null || model === undefined ? '' : typeof model === 'object' ? (model.response || model.text || JSON.stringify(model)) : model).trim();
+  var a = text.indexOf('{'), z = text.lastIndexOf('}'), p = null;
+  if (a !== -1 && z > a) { try { p = JSON.parse(text.slice(a, z + 1)); } catch (e) { p = null; } }
+  if (!p || typeof p !== 'object') { return out('check', '', 0, 'The model did not give a usable answer'); }
+  var kind = String(p.kind || '').trim().toLowerCase();
+  var conf = Number(p.confidence);
+  if (!(conf >= 0 && conf <= 1)) { conf = 0; }
+  var reason = typeof p.reason === 'string' ? p.reason : '';
+  if (kind === 'unknown' || kind === '') { return out('check', 'unknown', conf, reason || 'The model could not tell what the email is'); }
+  if (!MAIL_KINDS[kind]) { return out('check', kind, conf, 'The model said "' + kind.slice(0, 40) + '", which is not a kind it may use'); }
+  if (conf < min) { return out('check', kind, conf, reason || 'The model was not sure'); }
+  if (!MAIL_TAKE_KINDS[kind]) { return out('not_invoices', kind, conf, reason); }
+  var said = {};
+  (Array.isArray(p.attachments) ? p.attachments : []).forEach(function (x) {
+    if (x && typeof x.name === 'string') { said[x.name] = String(x.kind || '').toLowerCase(); }
+  });
+  var pdfs = Array.isArray(it.pdfs) ? it.pdfs : [];
+  var take = pdfs.filter(function (n) { return !said[n] || MAIL_TAKE_KINDS[said[n]] || said[n] === 'unknown'; });
+  if (!take.length) { return out('check', kind, conf, 'The model called it an invoice email but none of its PDFs an invoice'); }
+  return out('take', kind, conf, reason, take);
+}
+
+/** The SharePoint name for an emailed PDF: "MAIL <date> <ref> - <name>.pdf", at most 120 long. */
+function mailIntakeName(item, name) {
+  var it = item || {};
+  var day = /^\d{4}-\d{2}-\d{2}/.test(String(it.received_at || '')) ? String(it.received_at).slice(0, 10) : 'undated';
+  var ref = sha256Hex(String(it.key || '') + '\n' + String(name || '')).slice(0, 6);
+  var base = String(name || '').split(/[\\/]/).pop().replace(/["*:<>?|#%\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').trim();
+  var stem = base.replace(/\.pdf$/i, '').replace(/^\.+/, '').trim() || 'invoice';
+  var head = 'MAIL ' + day + ' ' + ref + ' - ';
+  return head + stem.slice(0, 120 - head.length - 4).trim() + '.pdf';
+}
+
+/**
+ * The attachments to put in New Invoices: those named in result.take, each a PDF by its bytes,
+ * at most max_bytes. atts: Get attachments' attachments (with content). Returns
+ * { files: [{ name, sp_name, content }], refused: [{ name, why }] }.
+ */
+function mailFilesToTake(atts, item, result, opts) {
+  var max = (opts && opts.max_bytes) || MAIL_INTAKE_DEFAULTS.max_bytes;
+  var want = {};
+  ((result && result.take) || []).forEach(function (n) { want[n] = true; });
+  var files = [], refused = [], used = {};
+  (Array.isArray(atts) ? atts : graphList(atts)).map(mailAttachmentFromGraph).forEach(function (a) {
+    if (!a || !want[a.name] || used[a.name] || !mailIsPdf(a)) { return; }
+    used[a.name] = true;
+    var c = String(a.content_base64 || '').replace(/\s+/g, '');
+    if (!c) { refused.push({ name: a.name, why: 'No content' }); return; }
+    if (c.indexOf('JVBERi0') !== 0) { refused.push({ name: a.name, why: 'Not a PDF' }); return; }
+    if (Number(a.size_bytes) > max) { refused.push({ name: a.name, why: 'Over ' + Math.round(max / 1048576) + ' MB' }); return; }
+    files.push({ name: a.name, sp_name: mailIntakeName(item, a.name), content: c });
+  });
+  Object.keys(want).forEach(function (n) { if (!used[n]) { refused.push({ name: n, why: 'Not found on the email' }); } });
+  return { files: files, refused: refused };
+}
+
+/**
+ * The mail_intake row for one message, as data-tables create_row properties. files: what became
+ * of each file taken ([{ name, sp_name, drive_item_id, ok, why }]). A message whose files all
+ * failed to reach New Invoices is recorded as route "failed", and moved to check.
+ */
+function mailIntakeRow(cols, item, result, files, detail, now) {
+  var it = item || {}, r = result || {};
+  var v = { message_key: it.key, received_at: it.received_at, from_address: it.from_address, from_name: it.from_name,
+    subject: it.subject, route: r.route, kind: r.kind, confidence: String(r.confidence === undefined ? '' : r.confidence),
+    files_json: JSON.stringify(files || []).slice(0, 3900), folder: r.folder, at: now || new Date().toISOString(),
+    detail: String(detail || r.reason || '').slice(0, 1000) };
+  return MAIL_INTAKE_FIELDS.map(function (k) { return { key: cols[k], value: String(v[k] === undefined || v[k] === null ? '' : v[k]) }; });
+}
+
+/**
+ * Where an email is filed, under the mailbox folder this environment reads (mail_intake_folder):
+ * the routes name AP Invoices/<Processed|Not invoices|Check>, and each environment's own intake
+ * folder takes AP Invoices' place, so staging can read a subfolder of the same mailbox
+ * (AP Invoices/Staging) while production reads AP Invoices. No folder configured: AP Invoices.
+ */
+var MAIL_BASE_FOLDER = 'AP Invoices';
+function mailFolderIn(base, folder) {
+  var b = String(base || '').trim().replace(/^\/+|\/+$/g, '') || MAIL_BASE_FOLDER;
+  var f = String(folder || '');
+  return f.indexOf(MAIL_BASE_FOLDER + '/') === 0 ? b + f.slice(MAIL_BASE_FOLDER.length) : f;
+}
+
+/**
+ * After the files were put: did the route hold? If any file taken failed, the message goes to
+ * check (so a person sees it) with why. Returns { route, folder, detail }.
+ */
+function mailOutcome(result, files) {
+  var r = result || {}, f = Array.isArray(files) ? files : [];
+  if (r.route !== 'take') { return { route: r.route, folder: r.folder, detail: r.reason || '' }; }
+  var bad = f.filter(function (x) { return !x || !x.ok; });
+  if (!f.length || bad.length) {
+    return { route: 'check', folder: MAIL_INTAKE_DEFAULTS.folders.check,
+      detail: (f.length ? bad.length + ' of ' + f.length + ' files did not reach New Invoices: ' + bad.map(function (x) { return (x && x.name) + ' (' + (x && x.why || 'unknown') + ')'; }).join('; ') : 'No file reached New Invoices').slice(0, 1000) };
+  }
+  return { route: 'take', folder: r.folder, detail: r.reason || '' };
+}
+
+/**
+ * The emails FIN-MAIL handled, for the review app (FIN-API action "emails"): mail_intake
+ * list_rows pages read through the column map, newest first, at most limit. files is parsed.
+ * The list is returned as `invoices`: FIN-API's API Management reply schema allows no other list.
+ */
+function mailIntakeList(pages, cols, opts) {
+  var cap = (opts && opts.limit) || 200;
+  if (!cols) { return { ok: false, invoices: [], message: 'Email intake is not set up (mail_intake_columns).' }; }
+  var out = [];
+  (pages || []).forEach(function (page) {
+    var list = Array.isArray(page) ? page : (page && typeof page === 'object' ? Object.keys(page).map(function (k) { return page[k]; }) : []);
+    list.forEach(function (r) {
+      var p = (r && r.properties) || {}, o = {};
+      MAIL_INTAKE_FIELDS.forEach(function (f) { var v = p[cols[f]]; o[f] = v === undefined || v === null ? '' : String(v); });
+      if (!o.message_key) { return; }
+      var files = [];
+      try { files = JSON.parse(o.files_json || '[]'); } catch (e) { files = []; }
+      delete o.files_json;
+      o.files = (Array.isArray(files) ? files : []).map(function (f) {
+        return { name: String((f && f.name) || ''), drive_item_id: String((f && f.drive_item_id) || ''), ok: !!(f && f.ok), why: String((f && f.why) || '') };
+      });
+      o.confidence = o.confidence === '' ? null : Number(o.confidence);
+      out.push(o);
+    });
+  });
+  out.sort(function (a, b) { return String(b.received_at).localeCompare(String(a.received_at)); });
+  return { ok: true, invoices: out.slice(0, cap), message: '' };
 }
 
 /**
@@ -4869,6 +5334,10 @@ var REJECT_REASONS = [
     next: 'File it where it belongs; nothing to pay.', owner_role: 'approver', agent: null, extraction: false },
   { code: 'read_wrong', label: 'The read is too wrong to correct', about: 'So many values are wrong that correcting it by hand is not worth it.',
     next: 'Logged for improving the read. Read it again once it is improved, or key it by hand.', owner_role: 'admin', agent: null, extraction: true },
+  // Recorded by the app's split, never chosen in the reject form: the PDF held several invoices
+  // and each part was sent back to New Invoices to be read on its own. Settled the moment it is made.
+  { code: 'split', label: 'Split into separate invoices', about: 'The PDF held more than one invoice; each part is read on its own.',
+    next: 'Nothing: each part is in the queue as its own invoice.', owner_role: 'approver', agent: null, extraction: false, closes: true },
   { code: 'other', label: 'Something else', about: 'Say what in the note.', next: 'Read the note and decide.', owner_role: 'approver', agent: null, extraction: false }
 ];
 function rejectReason(code) {
@@ -4891,6 +5360,7 @@ function rejectionRecord(code, note, by, at, owners, facts) {
   // full note is also on the decision entry; drafts go to invoice_events.
   var rej = { id: 'rej-' + Date.parse(at).toString(36), code: reason.code, label: reason.label, note: n.slice(0, 600), by: String(by || 'unknown'), at: at,
     owner: owner, owner_role: reason.owner_role, status: 'open', extraction: reason.extraction, agent: reason.agent || null };
+  if (reason.closes) { rej.status = 'resolved'; rej.resolved_by = rej.by; rej.resolved_at = at; rej.resolution = reason.next; }
   if (facts && typeof facts === 'object' && Object.keys(facts).length) { rej.facts = facts; }
   return { rejection: rej };
 }
@@ -6410,7 +6880,7 @@ module.exports = {
   TEXT_LAYER_CONFIDENCE, correctFromTextLayer, TEXT_LAYER_MAX_CHARS, textLayerFor, withTextLayer,
   humanCorrections, humanBoxes, boxPlace, humanConfirmations, LINES_REVIEW_FIELD,
   humanLineCorrection, lineCorrectionShape, correctionShape, VENDOR_MEMORY_MAX_CHARS,
-  promptSafeName, vendorMemory, INVOICE_CHECK_IDS, totalsCheckable, invoiceChecksRun, invoiceRegressionCase, reviseAfterReview, netsuiteQueries, netsuiteSnapshot, applyNetsuiteFindings, rereadNetsuite, netsuiteBillPlan, netsuiteBillOutcome, netsuiteBillExternalId, netsuitePaymentUpdates, NETSUITE_PAYMENT_SQL, retentionPlan, netsuiteIntakeSql, netsuiteIntakeName, netsuiteIntakePlan, netsuiteIntakeRow, NETSUITE_RESTLET_VERSION, netsuiteFileContent, netsuiteAttachPlan, netsuiteAttachEvent, NETSUITE_INTAKE_COLUMNS, NETSUITE_INTAKE_DEFAULTS, invoiceRowFor, REJECT_REASONS, REJECT_MIN_NOTE, rejectReason, rejectionRecord, mayResolveRejection, rejectionFacts, rejectionBrief, rejectionDraftCheck, REJECT_TASKS, NETSUITE_HOLDS, NETSUITE_MODES, DOCUMENT_KIND_FIELD, DOCUMENT_KINDS, runInvoiceRegression,
+  promptSafeName, vendorMemory, INVOICE_CHECK_IDS, totalsCheckable, invoiceChecksRun, invoiceRegressionCase, reviseAfterReview, netsuiteQueries, netsuiteSnapshot, applyNetsuiteFindings, rereadNetsuite, netsuiteBillPlan, netsuiteBillOutcome, netsuiteBillExternalId, netsuitePaymentUpdates, NETSUITE_PAYMENT_SQL, retentionPlan, netsuiteIntakeSql, netsuiteIntakeName, netsuiteIntakePlan, netsuiteIntakeRow, MAIL_INTAKE_FIELDS, MAIL_INTAKE_DEFAULTS, MAIL_KINDS, mailIntakeColumns, mailIsPdf, mailScreen, mailKey, mailIntakePlan, mailClassifyBrief, mailClassifyResult, mailIntakeName, mailFilesToTake, mailIntakeRow, mailOutcome, mailIntakeList, mailFolderIn, mailGraphPrefix, mailFolderLookup, mailWatchedFolder, mailFolderIds, graphBody, mailFromGraph, mailAttachmentFromGraph, mailMessageUrls, NETSUITE_RESTLET_VERSION, netsuiteFileContent, netsuiteAttachPlan, netsuiteAttachEvent, NETSUITE_INTAKE_COLUMNS, NETSUITE_INTAKE_DEFAULTS, invoiceRowFor, REJECT_REASONS, REJECT_MIN_NOTE, rejectReason, rejectionRecord, mayResolveRejection, rejectionFacts, rejectionBrief, rejectionDraftCheck, REJECT_TASKS, NETSUITE_HOLDS, NETSUITE_MODES, DOCUMENT_KIND_FIELD, DOCUMENT_KINDS, runInvoiceRegression,
   invoiceRegressionSet, checkInvoiceRegressions, evidenceWords, round4, unionBox, locateField,
   pageWords, addressPartAccept, invoiceFieldBoxes, backfillFieldBoxes, rowsNeedingBoxes,
   CELL_MAX_CHARS, fitFieldsToCell, transcriptFromWords, evidenceFromWords, refreshFromReread,
@@ -6420,5 +6890,6 @@ module.exports = {
   workedExampleText, linesFromExample, evidenceRecord,
   FIELD_SETTINGS_MAX_CHARS, CUSTOM_FIELD_TYPES, CUSTOM_FIELDS_MAX, CUSTOM_PREFIX, FIELD_HIDEABLE, settingText, customFieldKey,
   builtinFieldLabel, cleanFieldSettings, fieldSettingsChanges, readFieldSettings, fieldSettingsAdmin, planFieldSettingsSave,
-  builtinFieldList, fieldSettingsView, fieldsPromptBlock, applyFieldSettingsToRecord, hideFields
+  builtinFieldList, fieldSettingsView, fieldsPromptBlock, applyFieldSettingsToRecord, hideFields,
+  documentsInPdf, applySeveralDocumentsFinding, firstDocumentOnly
 };

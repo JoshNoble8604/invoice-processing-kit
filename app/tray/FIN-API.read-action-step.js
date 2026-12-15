@@ -5,7 +5,7 @@
  * Dispatch for FIN-API. The caller is authenticated by API Management (bearer token of an
  * Access control client) before this workflow runs, so there is no token check here.
  *
- * Output action is one of: sweep, list, decide, check, checks, rejection_draft (and the rest below), invalid, unknown. branch-1
+ * Output action is one of: sweep, list, decide, check, checks, rejection_draft, emails (and the rest below), invalid, unknown. branch-1
  * routes on it. invalid means a decide or check request failed input validation (reason in
  * invalid_reason).
  *
@@ -70,7 +70,7 @@ exports.step = function (input) {
   var b = signedCheck.request;
 
   var requested = String(b.action || '').toLowerCase();
-  var action = ['sweep', 'list', 'decide', 'check', 'checks', 'policy', 'policy_save', 'fields', 'fields_save', 'post_bill', 'reread', 'rejection_draft'].indexOf(requested) !== -1 ? requested : 'unknown';
+  var action = ['sweep', 'list', 'decide', 'check', 'checks', 'policy', 'policy_save', 'fields', 'fields_save', 'post_bill', 'reread', 'rejection_draft', 'emails'].indexOf(requested) !== -1 ? requested : 'unknown';
 
   // Pass only_names / limit to FIN-0 only when the caller sent them.
   var sweepInput = {};

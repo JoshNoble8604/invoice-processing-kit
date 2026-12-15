@@ -10,7 +10,7 @@
  * already happened twice in this build and both times was found by accident. Change
  * the rule in lib/validation.js, run the tests, regenerate, paste.
  *
- * Included: MONEY_TOLERANCE, parseMoney, round2, companyKey, invoiceKey, INVOICE_FIELDS, PAYMENT_KINDS, TRUSTED_STATES, bankTrusted, summaryKey, summaryPaidKeys, keyNumber, keyVendor, nearDuplicate, priorFindings, applyPriorFindings, PO_UNBILLABLE, NETSUITE_HOLDS, suiteqlRows, netsuiteSnapshot, applyNetsuiteFindings, LOOKALIKE, foldLookalikes
+ * Included: MONEY_TOLERANCE, parseMoney, round2, companyKey, invoiceKey, INVOICE_FIELDS, PAYMENT_KINDS, TRUSTED_STATES, bankTrusted, summaryKey, summaryPaidKeys, keyNumber, keyVendor, nearDuplicate, priorFindings, applyPriorFindings, PO_UNBILLABLE, NETSUITE_HOLDS, suiteqlRows, netsuiteSnapshot, DOC_NUMBER_RE, PAGE_OF_RE, documentsInPdf, applySeveralDocumentsFinding, applyNetsuiteFindings, LOOKALIKE, foldLookalikes
  * =================================================================== */
 const MONEY_TOLERANCE = 0.02;
 
@@ -151,7 +151,11 @@ function priorFindings(current, priors, selfId) {
   var key = summaryKey(c);
   var kind = String(c.document_kind || 'invoice');
   // A row taken out of the queue (a test copy) is not on file: it never counts as a duplicate or a payment.
-  var others = (priors || []).filter(function (p) { return p && p.summary && p.drive_item_id !== selfId && p.review_state !== 'withdrawn'; });
+  // Nor is a PDF of several documents: its parts are, once it is split, and part 1 would otherwise
+  // always be a duplicate of the PDF it came from.
+  var others = (priors || []).filter(function (p) {
+    return p && p.summary && p.drive_item_id !== selfId && p.review_state !== 'withdrawn' && !(p.summary.several_documents > 1);
+  });
   var out = { duplicates: [], possible_duplicates: [], paid_by: null, bank_changed_from: null, bank_new: false, vendor_new: false,
     payments: [], credits: [], paid_amount: null, credited_amount: null, balance_owed: null,
     credit_for: [], open_invoices: [], net_owed: null };
@@ -403,6 +407,88 @@ function netsuiteSnapshot(ns, vendorName) {
  * fields is fields_json (for the PO number and subtotal). Returns a new record; the snapshot
  * is kept as validation.netsuite, and the checks as validation.checks.po and .erp_vendor.
  */
+/**
+ * Several documents in one PDF (added 2026-12-15). Vendors and scanners often put a batch of
+ * invoices in one file, and the pipeline reads one invoice per file. A page starts a new
+ * document when its header names a document number ("Invoice no. X", "Credit note number Y",
+ * "Receipt no. Z") other than the one before, or says "Page 1 of N" after other pages. A page
+ * naming no number (a continuation) belongs to the document before it. Only the top half of a
+ * page counts as its header: a number in the body ("Against invoice X", a remittance table)
+ * never starts a document. The same number on every page is one long document.
+ * Returns { pages, documents: [{ from, to, number }] }; documents has one entry for a single
+ * document, and an empty list when there are no page words.
+ */
+var DOC_NUMBER_RE = /\b(?:invoice|inv|credit\s+note|credit|receipt|bill)\s*(?:no\.?|number|num\.?|#)\s*[:#]?\s*([A-Z0-9][A-Z0-9\-\/\.]{2,})/i;
+
+var PAGE_OF_RE = /\bpage\s+(\d{1,3})\s*(?:of|\/)\s*(\d{1,3})\b/i;
+
+function documentsInPdf(evidence) {
+  var pages = (evidence && Array.isArray(evidence.pages)) ? evidence.pages : [];
+  var docs = [];
+  pages.forEach(function (p, i) {
+    var n = Number(p && p.number) || i + 1;
+    var words = [];
+    (p && p.blocks || []).forEach(function (b) {
+      (b && b.lines || []).forEach(function (l) {
+        (l && l.words || []).forEach(function (w) {
+          if (w && w.text && w.box && typeof w.box.top === 'number') { words.push(w); }
+        });
+      });
+    });
+    // Visual rows, left to right, as the page prints them: a word whose top is within half a
+    // word's height of the row's joins it.
+    words.sort(function (a, b) { return a.box.top - b.box.top || a.box.left - b.box.left; });
+    var rows = [];
+    words.forEach(function (w) {
+      var r = rows.length ? rows[rows.length - 1] : null;
+      var h = Math.max(Number(w.box.height) || 0, 0.004);
+      if (r && Math.abs(w.box.top - r.top) <= Math.max(h, r.h) * 0.6) { r.words.push(w); }
+      else { rows.push({ top: w.box.top, h: h, words: [w] }); }
+    });
+    var number = null, first = false;
+    rows.forEach(function (r) {
+      var text = r.words.sort(function (a, b) { return a.box.left - b.box.left; }).map(function (w) { return w.text; }).join(' ');
+      if (!number && r.top < 0.5) {
+        var m = DOC_NUMBER_RE.exec(text);
+        if (m && /\d/.test(m[1])) { number = m[1].replace(/[.\-\/]+$/, '').toUpperCase(); }
+      }
+      var pg = PAGE_OF_RE.exec(text);
+      if (pg && Number(pg[1]) === 1) { first = true; }
+    });
+    var cur = docs.length ? docs[docs.length - 1] : null;
+    var starts = !cur || (number && cur.number && number !== cur.number) || (first && (!number || number !== cur.number));
+    if (starts) { docs.push({ from: n, to: n, number: number || null }); }
+    else { cur.to = n; if (!cur.number && number) { cur.number = number; } }
+  });
+  return { pages: pages.length, documents: docs };
+}
+
+/**
+ * Holds an invoice whose PDF holds several documents, with where each starts, so a reviewer can
+ * split it in the review app and have each part read on its own. One document: unchanged.
+ */
+function applySeveralDocumentsFinding(record, evidence) {
+  var found = documentsInPdf(evidence);
+  if (found.documents.length < 2) { return record; }
+  var r = JSON.parse(JSON.stringify(record || {}));
+  r.validation = r.validation || {};
+  var errors = r.validation.errors = r.validation.errors || [];
+  var parts = found.documents.map(function (d) {
+    return (d.from === d.to ? 'page ' + d.from : 'pages ' + d.from + '-' + d.to) + (d.number ? ' (' + d.number + ')' : '');
+  });
+  errors.push({ field: 'invoice_number', code: 'SEVERAL_DOCUMENTS',
+    message: 'This PDF holds ' + found.documents.length + ' documents: ' + parts.join(', ') + ' — split it so each is read on its own',
+    value: String(found.documents.length) });
+  r.validation.split = found.documents.map(function (d) { return { from: d.from, to: d.to, number: d.number }; });
+  // Held first, whatever else holds it: until it is split, nothing else on it can be trusted.
+  r.summary = r.summary || {};
+  r.summary.several_documents = found.documents.length;
+  r.review_state = 'pending';
+  r.summary.route = 'needs_review';
+  r.validation.review_reason = errors[errors.length - 1].message;
+  return r;
+}
+
 function applyNetsuiteFindings(record, ns, fields) {
   var r = JSON.parse(JSON.stringify(record || {}));
   r.summary = r.summary || {};

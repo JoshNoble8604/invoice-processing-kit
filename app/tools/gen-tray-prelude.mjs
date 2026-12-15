@@ -74,7 +74,7 @@ const BUNDLES = {  'FIN-0.claim': {
   },
   'FIN-P.prior-findings': {
     what: 'Check an extracted invoice against what is already on file — duplicates, paid, bank change',
-    needs: ['applyPriorFindings', 'applyNetsuiteFindings'],
+    needs: ['applyPriorFindings', 'applyNetsuiteFindings', 'applySeveralDocumentsFinding'],
   },
   'FIN-NSPAY': {
     what: 'Bring each NetSuite bill\'s status (and payment) back to its invoice',
@@ -83,6 +83,15 @@ const BUNDLES = {  'FIN-0.claim': {
   'FIN-NSIN': {
     what: 'Which NetSuite ticket PDFs to take into New Invoices, and the intake row for each',
     needs: ['netsuiteIntakeSql', 'netsuiteIntakePlan', 'netsuiteIntakeRow', 'suiteqlRows', 'netsuiteFileContent', 'NETSUITE_RESTLET_VERSION'],
+  },
+  'FIN-MAIL': {
+    what: 'Which emails in the AP mailbox are new, what the model says each is, and where it and its PDFs go',
+    needs: ['mailIntakeColumns', 'mailIntakePlan', 'mailClassifyBrief', 'mailClassifyResult', 'mailFilesToTake', 'mailIntakeRow', 'mailOutcome', 'mailFolderIn',
+      'mailFolderLookup', 'mailWatchedFolder', 'mailFolderIds', 'graphBody'],
+  },
+  'FIN-API.emails': {
+    what: 'The emails FIN-MAIL handled, for the review app',
+    needs: ['mailIntakeColumns', 'mailIntakeList'],
   },
   'FIN-RETAIN': {
     what: 'Which settled invoice rows to archive after 90 days, and which archived rows are past seven years',
@@ -171,7 +180,7 @@ const BUNDLES = {  'FIN-0.claim': {
   },
   'FIN-P.text-layer': {
     what: 'Correct the recogniser\'s words from the PDF\'s own text layer',
-    needs: ['correctFromTextLayer', 'textLayerFor'],
+    needs: ['correctFromTextLayer', 'textLayerFor', 'firstDocumentOnly'],
   },
 };
 

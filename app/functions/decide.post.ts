@@ -50,6 +50,9 @@ export const output = z.object({
 export default defineFunction<typeof input>(async (ctx) => {
   // Attributed to the signed-in Tray user. Never a name typed in the browser.
   const who = (ctx as any).userId ?? (ctx as any).identity?.user?.id ?? "unidentified session";
+  // "split" closes an invoice settled at once: only the split itself (split.post.ts) may record it,
+  // once every part is in New Invoices.
+  if (ctx.input.reason === "split") return { ok: false, review_state: "", moved_to: null, message: "Use Split to split an invoice." };
   try {
     const r = await callFinApi<any>(ctx as any, {
       action: "decide",
