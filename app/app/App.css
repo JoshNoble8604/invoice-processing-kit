@@ -460,3 +460,18 @@ button.danger:disabled { opacity: .5; cursor: default; }
 /* Signed in, but no Helix role on this app (App in App.tsx). */
 .no-role { max-width: 560px; margin: 12vh auto; padding: 0 24px; line-height: 1.5; }
 .no-role h1 { font-size: 1.4rem; margin-bottom: 12px; }
+
+/* In-page dropdown (Pick.tsx): looks like the form controls, menu drawn in the page */
+.pick { position: relative; display: inline-block; min-width: 0; }
+.pick-button { display: inline-flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%;
+  height: var(--control-h); padding: 0 10px; border: 1px solid var(--line); border-radius: var(--control-r);
+  background: var(--panel); font-size: 14px; cursor: pointer; text-align: left; }
+.pick-button:hover:not(:disabled) { border-color: var(--muted); }
+.pick-caret { color: var(--muted); font-size: 12px; }
+.pick-list { position: absolute; z-index: 50; top: calc(100% + 4px); left: 0; min-width: 100%; margin: 0; padding: 4px;
+  list-style: none; background: var(--panel); border: 1px solid var(--line); border-radius: var(--control-r);
+  box-shadow: 0 8px 24px #0000001f; max-height: 320px; overflow: auto; }
+.pick-list li { padding: 7px 10px; border-radius: 6px; font-size: 14px; cursor: pointer; white-space: nowrap; }
+.pick-list li.hi { background: var(--accent-soft); }
+.pick-list li.on { font-weight: 600; }
+.reject-form .pick { display: block; }

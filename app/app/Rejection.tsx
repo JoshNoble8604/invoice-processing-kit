@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { Pick } from "./Pick";
 import { postJson } from "./api";
 import type { Invoice } from "@project/lib/review";
 import { MIN_NOTE, REJECT_REASONS, mayResolve, ownerText, reasonOf, rejectionOf, type Draft, type RejectCode } from "@project/lib/rejections";
@@ -21,10 +22,8 @@ export function RejectForm({ busy, policy, initial, onCancel, onReject }: {
       <h4>Reject this invoice</h4>
       <label className="field">
         <span className="field-label">Why</span>
-        <select value={code} onChange={(e) => setCode(e.target.value as RejectCode)}>
-          <option value="">Choose a reason…</option>
-          {REJECT_REASONS.filter((r) => !r.closes).map((r) => <option key={r.code} value={r.code}>{r.label}</option>)}
-        </select>
+        <Pick ariaLabel="Why" placeholder="Choose a reason…" value={code} onChange={(v) => setCode(v as RejectCode)}
+          options={REJECT_REASONS.filter((r) => !r.closes).map((r) => ({ value: r.code, label: r.label }))} />
       </label>
       {reason && (
         <p className="small muted">{reason.about}<br />

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Pick } from "./Pick";
 import { getJson, postJson, SignInError } from "./api";
 import Detail from "./Detail";
 import Metrics from "./Metrics";
@@ -459,12 +460,11 @@ function Workspace() {
 
           <div className="toolbar">
             <div className="filter-line" data-tour="filters">
-              <select className="view-pick" aria-label="Which invoices" value={tab} onChange={(e) => setTab(e.target.value as Tab)}>
-                {TABS.map((t) => {
+              <Pick className="view-pick" ariaLabel="Which invoices" value={tab} onChange={(v) => setTab(v as Tab)}
+                options={TABS.map((t) => {
                   const n = t.key === "all" ? s.total : t.key === "low_confidence" ? lowCount : t.key === "to_check" ? s.total - checkedCount : t.key === "rejections" ? mineList.length : s[t.key];
-                  return <option key={t.key} value={t.key}>{t.label} ({n})</option>;
-                })}
-              </select>
+                  return { value: t.key, label: `${t.label} (${n})` };
+                })} />
             <input className="search" placeholder="Search vendor, invoice number or file" aria-label="Search"
               value={q} onChange={(e) => setQ(e.target.value)} />
               <Help title="The views">

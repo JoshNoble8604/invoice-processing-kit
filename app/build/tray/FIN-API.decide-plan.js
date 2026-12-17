@@ -1003,8 +1003,9 @@ function locateField(words, value, field, accept) {
     var want = {};
     [true, false].forEach(function (df) { var p = parseInvoiceDate(value, df); if (p) { want[p.iso] = true; } });
     // A date's words are numbers (with their separators or an ordinal), months or weekdays:
-    // 'SWIFT:HBUKGB4141B' holds a digit and is not part of one.
-    var datey = function (t) { return /^[(\[]?\d{1,4}(st|nd|rd|th)?[\-\/.,:;)\]]*(\d{1,4}[\-\/.,]*)*$/i.test(t) || /^[\-\/.,]+$/.test(t)
+    // 'SWIFT:HBUKGB4141B' holds a digit and is not part of one. The tail is one character
+    // class, not nested repeats, so a long run of digits cannot make the test backtrack.
+    var datey = function (t) { return /^[(\[]?\d{1,4}(st|nd|rd|th)?[\-\/.,:;)\]]*[\d\-\/.,]*$/i.test(t) || /^[\-\/.,]+$/.test(t)
       || MONTHS.indexOf(t.toLowerCase().replace(/[^a-z]/g, '').slice(0, 3)) !== -1 || /^(mon|tue|wed|thu|fri|sat|sun)/i.test(t); };
     var best = null;
     for (var a = 0; a < words.length; a++) {
