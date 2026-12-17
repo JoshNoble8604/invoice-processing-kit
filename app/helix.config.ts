@@ -21,6 +21,12 @@ export default defineConfig({
     // An Anthropic authentication for the Ask Tray assistant (functions/_agents/). Optional:
     // remove this, aiProviders and the Assistant if you don't want it.
     anthropic: "<anthropic authentication id>",
+    // Optional. A Microsoft Teams authentication: alerts are posted to the channel below.
+    // Without it (and alertsTeamId) alerts are only logged and shown in the app.
+    // teams: "<teams authentication id>",
+    // Optional. An HTTP Bearer Token authentication holding a Tray API token: lets the Approval
+    // policy page list the app's members by name. Without it, people are entered by user id.
+    // trayapi: "<tray api token authentication id>",
   },
   // Which AI SDK provider serves each authentication alias the agents use.
   aiProviders: {
@@ -28,12 +34,34 @@ export default defineConfig({
   },
   // Server-only config, read via ctx.config. The same values as the Tray project's
   // Configuration data.
+  // The app's roles (role id -> name on the Helix project's Access Control tab). Give each person
+  // one there after the first deploy; someone with no role can't use the app. Keep these ids: the
+  // app and the Tray project both use them (functions/_shared/access.ts, withHelixRoles).
+  roles: {
+    ap_user: "AP user",
+    manager: "Manager",
+    rules_editor: "Rules editor",
+    admin: "Admin",
+  },
   config: {
     driveId: "<sharepoint_drive_id>",
+    // The Invoice Archive folder (archive_folder_id): opening an archived invoice reads its file here.
+    archiveFolderId: "<archive_folder_id>",
     inboxFolderId: "<inbox_folder_id>",
+    // WIP and Processed: the invoice viewer reads only from the pipeline's folders.
+    wipFolderId: "<wip_folder_id>",
+    processedFolderId: "<processed_folder_id>",
     exceptionsFolderId: "<exceptions_folder_id>",
     evidenceFolderId: "<evidence_folder_id>",
     // The installer prints this: https://<tray project id>-api.trayapp.io/finance-api
     finApiUrl: "<FIN-API address>",
+    // Optional: this app's Helix project id (for the members list) and its address (a link in alerts).
+    // helixProjectId: "<helix project id>",
+    // appUrl: "https://<helix project id>.helix-app.ai",
+    // Optional: the Teams team and channel alerts are posted to (with the teams authentication).
+    // alertsTeamId: "<team id>",
+    // alertsChannelId: "<channel id>",
+    // How long an open rejection may wait before it is an alert (default 3 days).
+    // alertRejectionDays: 3,
   },
 });

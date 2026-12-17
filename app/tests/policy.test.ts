@@ -3,11 +3,11 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
 import * as rules from "../lib/validation.js";
-// The Tray step sources live with the pipeline, not in this kit; these run only beside them.
-const hasTraySteps = (await import("node:fs")).existsSync("build/tray");
+import { signedStepInput, PLACES } from "./_signed";
 
 // The approval policy kept as numbered versions in a data table, with a fingerprint chain and
 // the last save remembered in workflow storage. Anything that does not add up stops approvals.
+const placed = (i: any) => (i && typeof i === "object" ? { ...PLACES, ...i } : i);
 const v: any = rules;
 const settings = JSON.stringify({ admins: ["glass"], approvers: [], reviewers: "*" });
 const at = (n: number) => `2026-12-03T10:0${n}:00.000Z`;
@@ -60,7 +60,7 @@ describe("reading the policy in force", () => {
     const s = v.readPolicyVersions(rows, head, settings);
     expect(s).toMatchObject({ ok: true, source: "table", version: 2, saved_by: "ada" });
     expect(s.policy.approvers).toEqual(["bo", "cy"]);
-    expect(s.history[0]).toMatchObject({ version: 2, note: "Cy joins", changes: ["added cy as approver"] });
+    expect(s.history[0]).toMatchObject({ version: 2, note: "Cy joins", changes: ["added cy as manager"] });
     expect(v.readPolicyVersions([...rows].reverse(), head, settings).version).toBe(2);
   });
 
@@ -117,14 +117,14 @@ describe("saving a new version", () => {
   });
 });
 
-describe.skipIf(!hasTraySteps)("FIN-API script-1 with the policy", () => {
-  const block = hasTraySteps ? readFileSync("build/tray/FIN-API.read-action.js", "utf8") : "";
-  const step = hasTraySteps ? readFileSync("tray/FIN-API.read-action-step.js", "utf8") : "";
+describe("FIN-API script-1 with the policy", () => {
+  const block = readFileSync("build/tray/FIN-API.read-action.js", "utf8");
+  const step = readFileSync("tray/FIN-API.read-action-step.js", "utf8");
   const run = (input: Record<string, unknown>) => {
     const sandbox: Record<string, any> = { exports: {} };
     vm.createContext(sandbox);
     new vm.Script(block + "\n\n" + step).runInContext(sandbox);
-    return sandbox.exports.step(input);
+    return sandbox.exports.step(placed(signedStepInput(input)));
   };
   const PC = ["Y8QLGN-KYWAGX", "KAL5Y2-625X4B", "NGWDGV-D8EBGL", "KANY8B-GGWLZ2", "KG52KV-GW2452", "NN3YDL-3Q6OJ8", "YK6J6D-BKOA5J"];
   const asTable = (cells: Record<string, string>, id: number) => ({ id: String(id), properties: Object.fromEntries(PC.map((c, i) => [c, Object.values(cells)[i]])) });
@@ -144,6 +144,17 @@ describe.skipIf(!hasTraySteps)("FIN-API script-1 with the policy", () => {
     expect(view.policy_out.record).toMatchObject({ ok: true, version: 1, you: { role: "approver", can_edit: false }, limits: { USD: 10000 } });
   });
 
+  it("maps Helix roles for the person deciding (decided_by), not only for user (2026-12-11 staging)", () => {
+    // The app names the person in decided_by on a decision and checked_by on a check, never user.
+    // Mapping roles only for user gave every decision a policy with no admin: every approval refused.
+    const decide = run({ t: { body: { action: "decide", drive_item_id: "d", decision: "approve", decided_by: "glass", roles: ["admin"] } },
+      policy: settings, limit: "10000" });
+    expect(JSON.parse(decide.decide_input.policy).admins).toEqual(["glass"]);
+    const none = run({ t: { body: { action: "decide", drive_item_id: "d", decision: "approve", decided_by: "glass", roles: [] } },
+      policy: settings, limit: "10000" });
+    expect(JSON.parse(none.decide_input.policy).admins).toEqual([]);
+  });
+
   it("passes no policy to decisions when the table was tampered with, and records refused saves", () => {
     const save = run({ t: { body: { action: "policy_save", user: "glass", policy: p1, expect_version: 0 } }, policy: settings });
     const row = asTable({ ...save.policy_out.row, policy_json: JSON.stringify({ ...p1, admins: ["eve"] }) }, 1);
@@ -153,5 +164,68 @@ describe.skipIf(!hasTraySteps)("FIN-API script-1 with the policy", () => {
     expect(decide.policy_problem).toMatch(/changed outside the app/);
     const refused = run({ t: { body: { action: "policy_save", user: "eve", policy: p1, expect_version: 1 } }, policy: settings, policy_rows: [row], policy_head: save.policy_out.head });
     expect(refused.policy_out).toMatchObject({ ok: false, code: "BROKEN", event: { outcome: "refused", by: "eve" } });
+  });
+});
+
+describe("who handles rejections (policy.reject_owners)", async () => {
+  const v: any = await import("../lib/validation.js");
+  const base = { admins: ["ad"], approvers: ["mg"], reviewers: ["rv"] };
+  it("keeps a manager or admin per reason, and refuses an AP user or an unknown reason", () => {
+    expect(v.cleanPolicy({ ...base, reject_owners: { math: "mg", read_wrong: "ad", po_missing: "" } }).policy.reject_owners).toEqual({ math: "mg", read_wrong: "ad" });
+    expect(v.cleanPolicy({ ...base, reject_owners: { math: "rv" } }).error).toMatch(/manager or admin/);
+    expect(v.cleanPolicy({ ...base, reject_owners: { read_wrong: "mg" } }).error).toMatch(/an admin/);
+    expect(v.cleanPolicy({ ...base, reject_owners: { nope: "mg" } }).error).toMatch(/Not a rejection reason/);
+  });
+  it("says who rejections now go to", () => {
+    expect(v.policyChanges(base, { ...base, reject_owners: { math: "mg" } })).toContain('"Does not add up" rejections go to mg');
+  });
+});
+
+describe("roles from Helix (2026-12-11)", () => {
+  const base = () => v.readPolicyVersions([], null, JSON.stringify({ admins: ["glass"], approvers: ["old-mgr"], reviewers: "*", two_approvers_above: 10 }));
+  it("takes who holds which role from the signed request, not the policy's lists", () => {
+    const s = v.withHelixRoles(base(), "u1", ["manager", "rules_editor"]);
+    expect(s.roles_from).toBe("helix");
+    expect(s.policy).toMatchObject({ admins: [], approvers: ["u1"], reviewers: [], rules_editors: ["u1"] });
+    const p = v.readApprovalPolicy(JSON.stringify(s.policy));
+    expect(v.roleOf(p, "u1")).toBe("approver");
+    expect(v.roleOf(p, "old-mgr")).toBe(null);
+    expect(s.stored_policy.approvers).toEqual(["old-mgr"]);
+  });
+  it("maps each Helix role, admin highest, and ignores unknown roles", () => {
+    const role = (roles: string[]) => v.roleOf(v.readApprovalPolicy(JSON.stringify(v.withHelixRoles(base(), "u1", roles).policy)), "u1");
+    expect(role(["ap_user"])).toBe("reviewer");
+    expect(role(["ap_user", "admin"])).toBe("admin");
+    expect(role(["owner", "Admin"])).toBe(null);
+  });
+  it("refuses everything to a user with no role (fail closed); keeps the lists with no roles list", () => {
+    const none = v.withHelixRoles(base(), "u1", []);
+    expect(v.roleOf(v.readApprovalPolicy(JSON.stringify(none.policy)), "u1")).toBe(null);
+    expect(v.withHelixRoles(base(), "u1", undefined)).toEqual(base());
+    const broken = { ok: false, policy: null, problem: "x" };
+    expect(v.withHelixRoles(broken, "u1", ["admin"])).toBe(broken);
+  });
+  it("shows the saved policy and the person's Helix role on the policy page", () => {
+    const view = v.policyView(v.withHelixRoles(base(), "u1", ["admin"]), "u1", {});
+    expect(view).toMatchObject({ roles_from: "helix", helix_roles: ["admin"], you: { role: "admin", can_edit: true, rules_editor: true } });
+    expect(view.policy.approvers).toEqual(["old-mgr"]);
+    expect(v.policyView(v.withHelixRoles(base(), "u2", []), "u2", {}).you).toMatchObject({ role: "", can_edit: false });
+  });
+  it("saves with the lists taken from Helix's roster: any Helix admin may save, the page cannot change who holds a role", () => {
+    const s = v.withHelixRoles(base(), "u1", ["admin"]);
+    const roster = { u1: ["admin"], u2: ["manager"], u3: ["ap_user", "rules_editor"] };
+    const plan = v.planPolicySave({ state: s, user: "u1", expect_version: 0, now: at(1), roster,
+      proposed: { admins: ["intruder"], approvers: [], reviewers: "*", two_approvers_above: 25, names: { u2: "Bo", intruder: "X" }, reject_owners: { po_mismatch: "u2" } } });
+    expect(plan, JSON.stringify(plan)).toMatchObject({ ok: true });
+    const saved = JSON.parse(plan.row.policy_json);
+    expect(saved).toMatchObject({ admins: ["u1"], approvers: ["u2"], reviewers: ["u3"], rules_editors: ["u3"], two_approvers_above: 25, names: { u2: "Bo" } });
+    expect(v.planPolicySave({ state: v.withHelixRoles(base(), "u2", ["manager"]), user: "u2", expect_version: 0, roster, proposed: { two_approvers_above: 5 } }))
+      .toMatchObject({ ok: false, code: "NOT_ADMIN" });
+  });
+  it("checks rejection owners against Helix's role holders", () => {
+    const s = v.withHelixRoles(base(), "u1", ["admin"]);
+    const plan = v.planPolicySave({ state: s, user: "u1", expect_version: 0, roster: { u1: ["admin"], u4: ["ap_user"] },
+      proposed: { two_approvers_above: 10, reject_owners: { po_mismatch: "u4" } } });
+    expect(plan).toMatchObject({ ok: false, code: "BAD_POLICY" });
   });
 });

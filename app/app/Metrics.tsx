@@ -1,14 +1,16 @@
+import Help from "./Help";
 import { useEffect, useMemo, useState } from "react";
 import { getJson } from "./api";
 import type { Feedback } from "@project/lib/feedback";
 import { inWindow, metrics, type Window } from "@project/lib/metrics";
 import { label, type Invoice } from "@project/lib/review";
 import { scoreChecks, type Check } from "@project/lib/checks";
+import { countByReason, reasonOf, rejectionOf, rejectionsCsv } from "@project/lib/rejections";
 
 const TITLES: Record<string, string> = {
   OVER_APPROVAL_LIMIT: "Over the approval limit", NO_APPROVAL_LIMIT: "No approval limit for the currency",
-  DUPLICATE_INVOICE: "Duplicate", ALREADY_PAID: "Already paid", PARTLY_PAID: "Partly paid", CREDIT_NOTE_ON_FILE: "Credit note on file",
-  BANK_DETAILS_CHANGED: "Bank details changed", NEW_BANK_DETAILS: "First bank details", NOT_A_BILL: "Not a bill",
+  SEVERAL_DOCUMENTS: "Several documents in one PDF", DUPLICATE_INVOICE: "Duplicate", ALREADY_PAID: "Already paid", PARTLY_PAID: "Partly paid", CREDIT_NOTE_ON_FILE: "Credit note on file",
+  BANK_DETAILS_CHANGED: "Bank details changed", NEW_BANK_DETAILS: "First bank details", NEW_VENDOR: "New vendor", NOT_A_BILL: "Not a bill",
   DOES_NOT_ADD_UP: "Does not add up", SUSPECTED_MISREAD: "Suspected misread", NOT_ON_PAGE: "Not found on the page",
   TAX_RATE_MISMATCH: "Tax rate mismatch", DUE_DATE_IMPLAUSIBLE: "Implausible due date", DUE_BEFORE_INVOICE: "Due before invoice date",
   VENDOR_IS_CUSTOMER: "Vendor read as the customer", BILLED_TO_OTHER_COMPANY: "Addressed to another company", POSSIBLE_DUPLICATE: "Possible duplicate", MISSING_REQUIRED: "Required field missing", BAD_DATE: "Unreadable date",
@@ -49,8 +51,11 @@ export default function Metrics({ invoices, checks = new Map(), onBack }: { invo
   return (
     <main className="metrics">
       <div className="metrics-head">
-        <button className="link" onClick={onBack}>← Back to the queue</button>
-        <h1>How the pipeline is doing</h1>
+        <h1>How the pipeline is doing <Help title="Metrics">
+          <p>How much went through with no person, why the rest was held, and how accurate the reading is.</p>
+          <p>Accuracy comes from <strong>reads checked by a person</strong>: someone compared what was read with the page. The more invoices are checked (the To check view), the more these figures can be trusted.</p>
+          <p>"Does low confidence predict a mistake?" compares the read's own doubt with what people actually corrected: if they match, holding doubtful reads is catching the right ones.</p>
+        </Help></h1>
         <nav className="tabs" aria-label="Period">
           {([["30", "Last 30 days"], ["90", "Last 90 days"], ["all", "Everything"]] as Array<[Window, string]>).map(([k, l]) => (
             <button key={k} className={win === k ? "active" : ""} onClick={() => setWin(k)}>{l}</button>
@@ -98,7 +103,7 @@ export default function Metrics({ invoices, checks = new Map(), onBack }: { invo
         <div className="table-wrap">
           <table className="queue">
             <thead><tr><th>Week of</th><th className="num">Documents</th><th>Straight through</th><th>Mean read confidence</th>
-              <th className="num">Reviewed</th><th>Fields right as read</th></tr></thead>
+              <th className="num">Reviewed</th><th>Fields right as read</th><th className="num">Learned fixes</th></tr></thead>
             <tbody>
               {m.weeks.map((w) => (
                 <tr key={w.week}>
@@ -108,12 +113,20 @@ export default function Metrics({ invoices, checks = new Map(), onBack }: { invo
                   <td><Bar value={w.meanConfidence} /></td>
                   <td className="num">{w.reviewed}</td>
                   <td>{w.fields ? <Bar value={w.accuracy} tone="ok" /> : <span className="muted">none reviewed</span>}</td>
+                  <td className="num">{w.learned || ""}</td>
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
+        <p className="muted small">Learned fixes: when reviewers have made the same correction on three or more invoices from a vendor,
+          the pipeline makes it itself on the next one, before review (party names, addresses, terms and line-item rows; never bank
+          details or amounts). {m.learned
+            ? `${m.learned} applied on ${m.learnedInvoices} invoice${m.learnedInvoices === 1 ? "" : "s"}; people changed ${m.learnedUndone} of them afterwards.`
+            : "None applied yet."} If the learning works, fields right as read should rise for vendors once they have three reviewed invoices.</p>
       </section>
+
+      <RejectionsPanel invoices={invoices} />
 
       <div className="metrics-grid">
         <section className="panel">
@@ -213,6 +226,45 @@ function FeedbackPanel() {
             ))}
           </ul>
         )}
+    </section>
+  );
+}
+
+/** Every rejection: by reason, how many are still open, the notes on reads too wrong to correct, and a CSV of the lot. */
+function RejectionsPanel({ invoices }: { invoices: Invoice[] }) {
+  const counts = useMemo(() => countByReason(invoices), [invoices]);
+  const bad = useMemo(() => invoices.filter((i) => reasonOf(rejectionOf(i)?.code).extraction && rejectionOf(i)?.code === "read_wrong")
+    .sort((a, b) => rejectionOf(b)!.at.localeCompare(rejectionOf(a)!.at)), [invoices]);
+  const total = counts.reduce((n, c) => n + c.n, 0), open = counts.reduce((n, c) => n + c.open, 0);
+  const max = Math.max(1, ...counts.map((c) => c.n));
+  function download() {
+    const url = URL.createObjectURL(new Blob([rejectionsCsv(invoices)], { type: "text/csv" }));
+    const a = document.createElement("a");
+    a.href = url; a.download = `rejections-${new Date().toISOString().slice(0, 10)}.csv`; a.click();
+    URL.revokeObjectURL(url);
+  }
+  return (
+    <section className="panel">
+      <h2>Rejections</h2>
+      <p className="muted small">{total} rejected with a reason, {open} still open. Notes on reads too wrong to correct are the feedback for improving the read.
+        {" "}<button className="link small" disabled={!total} onClick={download}>Download CSV</button></p>
+      <ul className="reasons">
+        {counts.map((c) => (
+          <li key={c.code}>
+            <span>{c.label}{c.open ? <small className="muted"> · {c.open} open</small> : null}</span>
+            <span className="bar"><span className="bar-fill warn" style={{ width: `${(c.n / max) * 100}%` }} /><span className="bar-text">{c.n}</span></span>
+          </li>
+        ))}
+        {!counts.length && <li className="muted">Nothing rejected with a reason yet.</li>}
+      </ul>
+      {bad.length > 0 && (
+        <details>
+          <summary>Notes on reads too wrong to correct ({bad.length})</summary>
+          <ul className="small">
+            {bad.slice(0, 50).map((i) => <li key={i.drive_item_id}><strong>{i.file_name}</strong>: {rejectionOf(i)!.note}</li>)}
+          </ul>
+        </details>
+      )}
     </section>
   );
 }

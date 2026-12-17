@@ -33,7 +33,7 @@ describe("editing line items", () => {
 });
 
 describe("amounts as they are printed", () => {
-  it("shows two decimals on line amounts and unit prices (Litware $385.60)", () => {
+  it("shows two decimals on line amounts and unit prices (Relecloud $385.60)", () => {
     const rows = toRows([{ description: "Seats", quantity: 4, unit_price: 96.4, amount: 385.6 }]);
     expect(rows[0]).toMatchObject({ quantity: "4", unit_price: "96.40", amount: "385.60" });
     expect(sameAsRead(rows, [{ description: "Seats", quantity: 4, unit_price: 96.4, amount: 385.6 }])).toBe(true);

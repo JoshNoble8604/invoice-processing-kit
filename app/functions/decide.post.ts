@@ -1,6 +1,11 @@
 import { defineFunction } from "@trayai/helix-sdk";
 import { z } from "zod";
 import { callFinApi } from "../lib/finapi";
+import { REJECT_CODES } from "../lib/rejections";
+import { APP_USERS } from "./_shared/access";
+
+/** Only people holding one of the app's Helix roles (functions/_shared/access.ts). */
+export const access = APP_USERS;
 
 // A reviewer's decision, recorded against the extraction row in Tray and acted on there:
 // approve files the PDF to Processed, reject to Exceptions. Corrections travel as
@@ -11,7 +16,10 @@ export const input = z.object({
   drive_item_id: z.string().min(1),
   // save records corrections only; verify_bank records a call-back to the vendor (no corrections).
   // Who may do which is decided by FIN-API from the project's approval policy, never here.
-  decision: z.enum(["approve", "reject", "save", "verify_bank"]),
+  // resolve_rejection closes an invoice's open rejection with what was done (note), by its owner or an admin.
+  decision: z.enum(["approve", "reject", "save", "verify_bank", "resolve_rejection"]),
+  // Required to reject (FIN-API refuses without it): why, from lib/rejections.ts.
+  reason: z.enum(REJECT_CODES).optional(),
   corrections: z.record(z.string(), z.string()).default({}),
   // Boxes the reviewer drew: field -> where it is printed, in fractions of the page.
   boxes: z.record(z.string(), z.object({
@@ -42,6 +50,9 @@ export const output = z.object({
 export default defineFunction<typeof input>(async (ctx) => {
   // Attributed to the signed-in Tray user. Never a name typed in the browser.
   const who = (ctx as any).userId ?? (ctx as any).identity?.user?.id ?? "unidentified session";
+  // "split" closes an invoice settled at once: only the split itself (split.post.ts) may record it,
+  // once every part is in New Invoices.
+  if (ctx.input.reason === "split") return { ok: false, review_state: "", moved_to: null, message: "Use Split to split an invoice." };
   try {
     const r = await callFinApi<any>(ctx as any, {
       action: "decide",
@@ -52,6 +63,7 @@ export default defineFunction<typeof input>(async (ctx) => {
       confirmed: ctx.input.confirmed,
       ...(ctx.input.lines ? { lines: ctx.input.lines } : {}),
       note: ctx.input.note,
+      ...(ctx.input.reason ? { reason: ctx.input.reason } : {}),
       ...(ctx.input.expect ? { expect: ctx.input.expect } : {}),
       ...(ctx.input.verification ? { verification: ctx.input.verification } : {}),
       decided_by: who,

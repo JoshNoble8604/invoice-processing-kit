@@ -1,5 +1,10 @@
 import { defineFunction } from "@trayai/helix-sdk";
 import { z } from "zod";
+import { APP_USERS } from "./_shared/access";
+import { readInvoicePdf } from "./_shared/inbox";
+
+/** Only people holding one of the app's Helix roles (functions/_shared/access.ts). */
+export const access = APP_USERS;
 
 // The invoice PDF, for the viewer beside the fields. Read from SharePoint by item id, so it
 // is found wherever the pipeline filed it (WIP, Processed or Exceptions). It is the file as
@@ -19,22 +24,12 @@ export const output = z.object({
   words: z.any().nullable().default(null),
 });
 
-const MAX_BYTES = 15 * 1024 * 1024;
-
 export default defineFunction<typeof input>(async (ctx) => {
+  const pdf = await readInvoicePdf(ctx, ctx.input.drive_item_id);
+  if (!pdf.ok) return { ok: false, content_base64: "", name: pdf.name, message: pdf.message };
   const driveId = String((ctx.config as any)?.driveId ?? "");
-  if (!driveId) return { ok: false, content_base64: "", name: "", message: "driveId is not configured." };
-  const sp = ctx.http.authed("sharepoint");
-  const base = `https://graph.microsoft.com/v1.0/drives/${driveId}/items/${encodeURIComponent(ctx.input.drive_item_id)}`;
-  const meta = await sp.get(base, { timeout: 30_000 });
-  if (meta.status !== 200) return { ok: false, content_base64: "", name: "", message: `SharePoint returned HTTP ${meta.status}.` };
-  const body = meta.body as any;
-  if ((body?.size ?? 0) > MAX_BYTES) return { ok: false, content_base64: "", name: body?.name ?? "", message: "File is too large to preview." };
-  const url = body?.["@microsoft.graph.downloadUrl"];
-  if (!url) return { ok: false, content_base64: "", name: body?.name ?? "", message: "SharePoint did not return a download URL." };
-  const bytes = await ctx.http.get(url, { timeout: 60_000 }).arrayBuffer();
-  return { ok: true, content_base64: Buffer.from(bytes).toString("base64"), name: body?.name ?? "", message: "",
-    words: await readWords(ctx, sp, driveId) };
+  return { ok: true, content_base64: Buffer.from(pdf.bytes).toString("base64"), name: pdf.name, message: "",
+    words: await readWords(ctx, ctx.http.authed("sharepoint"), driveId) };
 });
 
 /** The page words for this invoice, or null when there are none. Never fails the request. */

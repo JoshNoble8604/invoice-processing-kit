@@ -2,11 +2,17 @@
 // Installs the invoice-processing Tray project into your workspace.
 //
 //   TRAY_API_TOKEN=... node tray/install.mjs --workspace <id> --project <id> \
-//     --sharepoint-auth <id> --config tray/config.json [--region us1]
+//     --sharepoint-auth <id> --netsuite-auth <id> --netsuite-soap-auth <id> \
+//     --outlook-auth <id> --config tray/config.json [--region us1]
+//
+// The NetSuite authentications: a NetSuite (REST, token-based) one for the PO and vendor checks,
+// the vendor bill and its payment status; a NetSuite (SOAP web services) one, on the same account,
+// for taking invoice PDFs off NetSuite tickets (FIN-NSIN). The Microsoft Outlook one reads the AP
+// mailbox (FIN-MAIL).
 //
 // Tray's project import brings the workflows and their Configuration data, but not the
 // data tables: the workflows would still point at tables in our workspace. So this script
-// creates the six tables in your project first, rewrites every table and column id in the
+// creates the data tables in your project first, rewrites every table and column id in the
 // export to yours, then imports. Run it against an empty project. Running it again on the
 // same project reuses the tables it made and re-imports over the workflows.
 //
@@ -86,9 +92,16 @@ rewired.data_tables = [];
 console.log("Importing the workflows…");
 const need = await call("POST", `/v1/projects/${pid}/imports/requirements`, { exportedProjectJson: rewired, connectorMapping: [], serviceMapping: [] });
 if (!need.ok) fail(`Tray refused the import file (HTTP ${need.status}): ${JSON.stringify(need.data)}`);
+// Which argument answers each authentication the import asks for. Both NetSuite connectors use
+// the "netsuite" service; the SOAP one is the older service version (below 5).
+const authArg = (r) => r.service.name === "sharepoint" ? "sharepoint-auth"
+  : r.service.name === "microsoft-outlook" ? "outlook-auth"
+  : r.service.name === "netsuite" ? (Number(r.service.version) < 5 ? "netsuite-soap-auth" : "netsuite-auth") : null;
 const authResolution = need.data.authenticationsRequirements.map((r) => {
-  if (r.service.name !== "sharepoint") fail(`The import asks for a ${r.service.name} authentication, which this script doesn't know about.`);
-  return { authExportId: r.authExportId, authenticationId: args["sharepoint-auth"] };
+  const arg = authArg(r);
+  if (!arg) fail(`The import asks for a ${r.service.name} authentication, which this script doesn't know about.`);
+  if (!args[arg]) fail(`The import needs a ${r.service.name} authentication: pass --${arg} <id>.`);
+  return { authExportId: r.authExportId, authenticationId: args[arg] };
 });
 const imported = await call("POST", `/v1/projects/${pid}/imports`, {
   exportedProjectJson: rewired, authenticationResolution: authResolution, configOverride: config, connectorMapping: [], serviceMapping: [],

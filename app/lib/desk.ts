@@ -37,7 +37,8 @@ export function detail(inv: Invoice, all: Invoice[]) {
     invoice_date: s.invoice_date ?? null,
     balance_due: s.balance_due ?? null,
     payable: s.payable ?? null,
-    bank_ref: s.bank_ref ?? null,
+    // Last four of each part only: the model never needs the full account (security review F-07).
+    bank_ref: s.bank_ref ? mask(s.bank_ref) : null,
     findings: findings(inv).map((f) => ({ code: f.code, field: f.field, message: f.message })),
     low_confidence_fields: (inv.validation?.low_confidence_fields ?? []).map((l) => ({ field: l.field, confidence: l.confidence })),
     next_step: nextStep(inv),

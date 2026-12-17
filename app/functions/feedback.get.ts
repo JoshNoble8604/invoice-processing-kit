@@ -1,6 +1,10 @@
 import { defineFunction } from "@trayai/helix-sdk";
 import { z } from "zod";
 import { listFeedback } from "../lib/feedback";
+import { APP_USERS } from "./_shared/access";
+
+/** Only people holding one of the app's Helix roles (functions/_shared/access.ts). */
+export const access = APP_USERS;
 
 // What reviewers have asked for, newest first, for the Metrics page.
 export const input = z.object({ months: z.coerce.number().int().min(1).max(24).default(6) });

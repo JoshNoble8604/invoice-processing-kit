@@ -1,7 +1,7 @@
 // A correction reviewers keep making, offered on the next invoice from the same vendor.
 //
 // When reviewers have changed the same field from the same read value to the same new value
-// on at least three invoices from one vendor ("Margie Travel, LLC" -> "Margie Travel and
+// on at least three invoices from one vendor ("Ankurage Patrel, LLC" -> "Ankurage Patrel and
 // Associates, LLC"), the next invoice from that vendor that reads the old value gets the new
 // one offered beside the field. It is only offered: a person clicks to use it and still
 // approves or saves as usual, so the record says a person made the change.

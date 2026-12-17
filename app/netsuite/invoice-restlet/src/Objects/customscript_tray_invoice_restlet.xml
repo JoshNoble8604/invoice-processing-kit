@@ -1,0 +1,31 @@
+<restlet scriptid="customscript_tray_invoice_restlet">
+  <name>Tray invoice processing</name>
+  <scriptfile>[/SuiteScripts/TrayInvoiceProcessing/invoice_restlet.js]</scriptfile>
+  <description>Hands invoice PDFs from the invoice folders to Tray, and attaches invoice PDFs to vendor bills.</description>
+  <isinactive>F</isinactive>
+  <notifyowner>T</notifyowner>
+  <scriptcustomfields>
+    <scriptcustomfield scriptid="custscript_tray_inv_folders">
+      <label>Invoice folders</label>
+      <fieldtype>TEXT</fieldtype>
+      <description>Comma-separated internal ids of the File Cabinet folders invoice PDFs arrive in (email capture uses -10, Attachments Received).</description>
+      <ismandatory>F</ismandatory>
+    </scriptcustomfield>
+    <scriptcustomfield scriptid="custscript_tray_inv_bill_folder">
+      <label>Bill attachments folder</label>
+      <fieldtype>TEXT</fieldtype>
+      <description>Internal id of the File Cabinet folder invoice PDFs attached to vendor bills are kept in.</description>
+      <ismandatory>F</ismandatory>
+    </scriptcustomfield>
+  </scriptcustomfields>
+  <scriptdeployments>
+    <scriptdeployment scriptid="customdeploy_tray_invoice_restlet">
+      <status>RELEASED</status>
+      <title>Tray invoice processing</title>
+      <isdeployed>T</isdeployed>
+      <loglevel>ERROR</loglevel>
+      <allroles>F</allroles>
+      <custscript_tray_inv_folders>-10</custscript_tray_inv_folders>
+    </scriptdeployment>
+  </scriptdeployments>
+</restlet>

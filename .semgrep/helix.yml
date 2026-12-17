@@ -1,0 +1,102 @@
+# Helix-specific Semgrep rules.
+#
+# The public Semgrep rule packs know JavaScript and TypeScript, but not the Helix
+# SDK. These rules cover what is specific to Helix functions:
+#   - ctx.input is the request (path params, query string and body, merged), so it
+#     is untrusted.
+#   - ctx.http.authed(alias) attaches a stored credential to the outgoing request,
+#     so the URL it is sent to matters more than in an ordinary fetch.
+#
+# Severity ERROR blocks a deploy; WARNING is reported but does not block.
+# Add your own rules to this folder; every .yml file in it is loaded.
+
+rules:
+  - id: helix-authed-request-to-user-controlled-url
+    severity: ERROR
+    languages: [typescript, javascript]
+    message: >-
+      An authenticated request (ctx.http.authed) is sent to a URL built from request
+      input. The stored credential travels with the request, so a caller who controls
+      the host can capture it. Keep the scheme and host fixed in code
+      (`https://api.example.com/...${id}`) and validate the parts that vary.
+    metadata:
+      category: security
+      cwe: "CWE-918: Server-Side Request Forgery (SSRF)"
+      confidence: HIGH
+    mode: taint
+    pattern-sources:
+      - pattern: ctx.input
+      - pattern: ctx.input.$FIELD
+    pattern-sinks:
+      - patterns:
+          - pattern-inside: ctx.http.authed(...).$METHOD($URL, ...)
+          # A URL written as a literal that starts with a fixed https:// host is fine,
+          # even when later path or query parts come from input.
+          - metavariable-regex:
+              metavariable: $URL
+              regex: ^(?!["'`]https://[A-Za-z0-9.-]+(/|\?|["'`]))
+          - focus-metavariable: $URL
+
+  - id: helix-sql-raw-with-request-input
+    severity: ERROR
+    languages: [typescript, javascript]
+    message: >-
+      Request input reaches sql.raw(), which pastes text into the query unescaped
+      (SQL injection). Use Drizzle operators or the sql tag (sql`... ${value}`),
+      which bind values as parameters.
+    metadata:
+      category: security
+      cwe: "CWE-89: SQL Injection"
+      confidence: HIGH
+    mode: taint
+    pattern-sources:
+      - pattern: ctx.input
+      - pattern: ctx.input.$FIELD
+    pattern-sinks:
+      - pattern: sql.raw(...)
+
+  - id: helix-code-execution-with-request-input
+    severity: ERROR
+    languages: [typescript, javascript]
+    message: >-
+      Request input reaches a function that runs code or shell commands
+      (command or code injection).
+    metadata:
+      category: security
+      cwe: "CWE-78: OS Command Injection"
+      confidence: HIGH
+    mode: taint
+    pattern-sources:
+      - pattern: ctx.input
+      - pattern: ctx.input.$FIELD
+    pattern-sinks:
+      - pattern: eval(...)
+      - pattern: new Function(...)
+      - pattern: $CP.exec(...)
+      - pattern: $CP.execSync(...)
+      - pattern: exec(...)
+      - pattern: execSync(...)
+
+  - id: helix-hardcoded-credential
+    severity: ERROR
+    languages: [typescript, javascript]
+    message: >-
+      A credential-like value is hardcoded. In Helix, store credentials as
+      authentications and call the API with ctx.http.authed(alias); in a Tray code
+      stage, select a Tray authentication on the step that calls the API. Either way
+      the secret never lives in the repository.
+    metadata:
+      category: security
+      cwe: "CWE-798: Use of Hard-coded Credentials"
+      confidence: MEDIUM
+    patterns:
+      - pattern-either:
+          - pattern: const $NAME = "$VALUE"
+          - pattern: let $NAME = "$VALUE"
+          - pattern: var $NAME = "$VALUE"
+      - metavariable-regex:
+          metavariable: $NAME
+          regex: (?i).*(token|secret|api_?key|password|passwd|bearer).*
+      - metavariable-regex:
+          metavariable: $VALUE
+          regex: ^.{16,}$

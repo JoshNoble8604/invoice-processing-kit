@@ -35,7 +35,7 @@ export function locate(words: PageWords | null, value: unknown): Box | null {
 
 /**
  * Where a tax rate is printed: "13%" as one word, or "13" followed by "%". A bare 13 could be
- * any figure on the page, so it is never taken alone (a vendor's HST 13% showed as not found).
+ * any figure on the page, so it is never taken alone (Lakeside Promotions's HST 13% showed as not found).
  */
 export function locatePercent(words: PageWords | null, value: unknown): Box | null {
   const rate = Number.parseFloat(String(value ?? "").replace(/%/g, ""));

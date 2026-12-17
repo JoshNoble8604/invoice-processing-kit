@@ -29,10 +29,10 @@ Exceptions (held for a person, or unreadable)        ◄── review app (Helix
 
 | Path | What it is |
 |---|---|
-| `tray/invoice-processing.project.json` | The Tray project: 10 workflows, 6 data table definitions, the FIN-API operation. No credentials or data. |
+| `tray/invoice-processing.project.json` | The Tray project: 17 workflows, 8 data table definitions, the FIN-API operation. No credentials or data. |
 | `tray/install.mjs` | Installs it into your workspace (see why below). |
 | `tray/config.example.json` | The settings you fill in. |
-| `app/` | The Helix review app (React + Helix functions), with its tests. |
+| `app/` | The Helix review app (React + Helix functions), with its tests. `app/tray/` and `app/build/tray/` are the readable source of every Tray script step (`app/tools/tray-step.mjs compose <block>[+<step file>]` prints a step's script). |
 | `samples/` | 16 synthetic invoices, each built to produce one outcome, and what to expect. |
 
 ## What you need
@@ -47,6 +47,12 @@ Exceptions (held for a person, or unreadable)        ◄── review app (Helix
 - A SharePoint document library and a Tray **SharePoint** authentication that can read and
   write it.
 - Node 22 or later, and the Helix CLI (`npm i -g @trayai/helix-cli`, then `helix login`).
+- **NetSuite**, with two Tray authentications on the same account: a **NetSuite** (REST, token-based)
+  one, for the PO and vendor checks, the vendor bill and its payment status; and a **NetSuite SOAP**
+  one, for taking invoice PDFs off NetSuite tickets. The integration role needs SuiteQL, purchase
+  orders, vendors, vendor bills, SOAP web services and File Cabinet view.
+- **Microsoft 365**, for email intake: a Tray **Microsoft Outlook** authentication that can read and
+  move mail in the AP mailbox (its own, or a shared mailbox it has access to).
 - Optional, for Ask Tray: an Anthropic API key held as a Tray **Anthropic** authentication.
 
 ### Where to find each id
@@ -60,8 +66,8 @@ Exceptions (held for a person, or unreadable)        ◄── review app (Helix
 
 ## 1. SharePoint folders
 
-In the library, create five folders: **New Invoices**, **WIP**, **Processed**, **Exceptions**,
-**Evidence**. You need the drive id of the library and the item id of each folder. In Graph
+In the library, create six folders: **New Invoices**, **WIP**, **Processed**, **Exceptions**,
+**Evidence**, **Invoice Archive**. You need the drive id of the library and the item id of each folder. In Graph
 Explorer:
 
 ```
@@ -81,6 +87,14 @@ Copy `tray/config.example.json` to `tray/config.json` and fill it in:
 | `auto_approve_limit` | Invoices above this total always wait for a person |
 | `approval_policy` | Who may approve. Leave `<your Helix user id>` for now: you replace it in step 5 once the app shows your id. Until it holds a real admin, **every approval is refused**. |
 | `graph_subscription_id`, `graph_client_state_sha256` | Leave empty unless you set up instant pickup (step 7) |
+| `app_signing_keys` | Leave the example for now: you put the review app's key here in step 5. Until then **FIN-API refuses every request**. |
+| `archive_folder_id` | The Invoice Archive folder's id |
+| `archive_after_days` | How long a settled invoice stays whole in the table before it is archived (default 90) |
+| `netsuite_restlet_url` | Empty, unless you deploy the NetSuite RESTlet (see NetSuite) |
+| `netsuite_pdf_folder_id` | Without the RESTlet: the File Cabinet folder for invoice PDFs linked on bills (see NetSuite); empty puts no PDF on bills |
+| `mail_mailbox` | The AP mailbox's address if it is a shared mailbox; empty reads the Outlook authentication's own mailbox |
+| `mail_intake_folder` | The mail folder invoices arrive in, at most two levels deep (e.g. `AP Invoices` or `AP Invoices/Staging`). It needs three subfolders: **Processed**, **Not invoices** and **Check** |
+| `mail_own_addresses` | Addresses the mailbox sends from, comma-separated: mail from these is never taken |
 
 ## 3. Install the Tray project
 
@@ -89,12 +103,15 @@ Create an empty project in your workspace (Projects → Add project), then:
 ```
 TRAY_API_TOKEN=<token> node tray/install.mjs \
   --workspace <workspace id> --project <project id> \
-  --sharepoint-auth <SharePoint authentication id> --config tray/config.json \
+  --sharepoint-auth <SharePoint authentication id> \
+  --netsuite-auth <NetSuite REST authentication id> --netsuite-soap-auth <NetSuite SOAP authentication id> \
+  --outlook-auth <Microsoft Outlook authentication id> \
+  --config tray/config.json \
   [--region us1|eu1|ap1|ap2]
 ```
 
 Why a script and not Tray's Import: an import brings the workflows and their settings but not
-the data tables, and the workflows address table columns by id. The script creates the six
+the data tables, and the workflows address table columns by id. The script creates the
 tables in your project, points every reference at them, then imports. It also adds the
 FIN-API operation. If that last part is refused, add it by hand: project → Operations → Create,
 name `financeapi`, `POST /finance-api`, workflow *Invoices - Review app connection (FIN-API)*.
@@ -106,7 +123,8 @@ The script prints the FIN-API address. Keep it for step 5.
 1. Project → **API Management → Access control**: create a client, allow it the `financeapi`
    operation, then create a client token for it and copy the token.
 2. Switch on **Invoices - Hourly inbox check (FIN-SCHED)** and **Invoices - Review app
-   connection (FIN-API)**. The installer leaves the other callable workflows on and every
+   connection (FIN-API)**. For email intake, create the mail folder and its three subfolders
+   (Settings), then switch on **Invoices - Take invoices from the AP mailbox (FIN-MAIL)**. The installer leaves the other callable workflows on and every
    triggered workflow off.
 3. Check the token reaches FIN-API:
 
@@ -115,7 +133,8 @@ The script prints the FIN-API address. Keep it for step 5.
      -H "Content-Type: application/json" -d '{"action":"list"}'
    ```
 
-   JSON back means it works. `403` means the client isn't allowed the operation (step 1);
+   `{"refusal": "Unsigned request…"}` back means FIN-API is reached and is guarding itself: only
+   the review app, which signs every request, gets answers. `403` means the client isn't allowed the operation (step 1);
    `404` means the operation doesn't exist (step 3); `401` means the token is wrong.
 
 To check the pipeline before the app: drop `samples/01_brightwater_BW-10482.pdf` into New
@@ -133,11 +152,20 @@ token from step 4, and (optional) an **Anthropic** one. Then in `app/`:
    (the same ids as step 2), and `finApiUrl`, the address the installer printed.
 3. `npm ci && npx vitest run` (104 tests; 8 that need the pipeline's step sources are skipped).
 4. `helix deploy --wait`. The first deploy creates the Helix project.
-5. In the Helix console, grant access to the people who review invoices.
-6. **Make yourself an admin.** Open the app's **Approval policy** page and copy your user id
-   ("Your user id is …"). In Tray, open the project's **Configuration** and replace
-   `<your Helix user id>` in `approval_policy` with it. Then, back on the Approval policy
-   page, add your approvers and reviewers and save: each save is kept as a version.
+5. **Trust the app's key.** The app makes its signing key on first use and logs the public half
+   every half hour: `helix logs --search "App signing key"`, then `helix logs get <id>` shows
+   `{"kid": "app-…", "public_key": "…"}`. In Tray's **Configuration**, set `app_signing_keys` to
+   `{"<kid>": "<public_key>"}`. From then on FIN-API answers the app, and only the app: a request
+   with the API token alone, or one more than five minutes old, is refused.
+6. **Give people their roles.** In the Helix console, open the app's **Access Control** tab and,
+   for each person (yourself first), **Edit roles**: AP user, Manager, Rules editor or Admin
+   (`roles` in `helix.config.ts`). Someone without a role sees "you don't have a role yet" and
+   nothing else. A change applies on their next request, with no redeploy. The Approval policy page
+   lists who holds which role; admins set the two-approver threshold and who handles each kind of
+   rejection there.
+7. **Break-glass admin.** Open the app's **Approval policy** page and copy your user id. In Tray,
+   open the project's **Configuration** and replace `<your Helix user id>` in `approval_policy`
+   with it: that person can always repair the policy, whatever the roles say.
 
 No Ask Tray? Delete `functions/_agents`, `functions/_tools`, `functions/agent.post.ts`,
 `app/Assistant.tsx` and its line in `App.tsx`, and the `anthropic` lines in `helix.config.ts`.
@@ -213,6 +241,7 @@ standard Tray step.
 | Invoices - Read the fields and check the rules (WF-I) | Callable | The AI field read and every rule |
 | Invoices - Read a document with Merlin IDP (FIN-OCR) | Callable | OCR (tables) into words, boxes and confidences |
 | Invoices - List invoices on file (FIN-LIST) | Callable | Every invoice already on file, for the duplicate, paid and bank checks |
+| Invoices - Take invoices from the AP mailbox (FIN-MAIL) | Schedule, every 5 minutes | Sorts each email in the mail folder with AI: invoices and credit notes go to New Invoices, statements and the like to Not invoices, anything unsure to Check |
 | Invoices - Review app connection (FIN-API) | API operation | List, decide, correct, check and sweep, for the app |
 
 ## Things to know
@@ -239,3 +268,88 @@ standard Tray step.
   line, all of which were checked, is kept in `Evidence/<file id>.json`, and the review app
   shows them all.
 - These are reference implementations: review and adapt them before production use.
+
+
+## NetSuite
+
+The NetSuite workflows come switched off, like every triggered workflow.
+
+| Workflow | What it does |
+|---|---|
+| FIN-NS | Called while an invoice is read. Looks up the PO it names (line by line) and the vendor. A vendor not in NetSuite, or a PO that doesn't match, holds the invoice. |
+| FIN-NSB | Called on approval. Makes the vendor bill from the PO. Its external id is the invoice's, so it is never made twice. |
+| FIN-NSPAY | Hourly. Brings each bill's status, and its payment, back to the invoice. |
+| FIN-REREAD-ONE | Checks an invoice against NetSuite again after someone corrects its vendor or PO. |
+| FIN-NSIN | Every 15 minutes. Takes invoices that arrive on NetSuite tickets (see below). |
+
+### Invoices that arrive on NetSuite tickets (FIN-NSIN)
+
+When an email-capture job makes a support case from an emailed invoice, NetSuite files the PDF
+in the File Cabinet, usually in **Attachments Received** (folder `-10`). Each run, FIN-NSIN:
+
+1. Asks NetSuite (SuiteQL) for PDFs in that folder, with the email and case each came on.
+2. Gets each new one's contents: through the invoice RESTlet when `netsuite_restlet_url` is set,
+   otherwise over SOAP. Only PDFs go any further.
+3. Puts it in New Invoices as `NS <file id> - <name>.pdf`. From there it is read, checked,
+   reviewed and, on approval, billed like any other invoice.
+4. Records it in the `netsuite_intake` table, so no file is ever taken twice. Delete a file's row
+   to take it again.
+
+To switch it on:
+1. Find your capture folder's internal id (Documents → Files → File Cabinet; hover the folder).
+2. Open FIN-NSIN → step **What to ask NetSuite**, and set its `folders` variable (comma-separated
+   ids; default `-10`) and `limit` (files per run; default 10).
+3. Switch the workflow on.
+
+In the app, set your NetSuite account id in `app/lib/review.ts` (`NETSUITE_APP`) so the
+links to bills open in your account.
+
+To try it on one folder first, run it from the Tray builder with the trigger input
+`{"folders": "<folder id>", "limit": 1}`.
+
+The link from each file to its case uses the case's email (message → case). Check that
+`case_ref` in `netsuite_intake` shows the case on your account: case setups differ.
+
+### The invoice PDF on the bill, without the RESTlet
+
+FIN-NSB puts the invoice PDF on each bill it makes over SOAP: it adds the PDF to a File Cabinet
+folder and sets the bill's **Invoice PDF** field to it. Once, in NetSuite:
+
+1. Make a folder in the File Cabinet (for example "Invoice PDFs") and put its internal id in
+   `netsuite_pdf_folder_id`.
+2. Make a **Transaction Body Field**: label "Invoice PDF", ID `_fin_invoice_pdf` (it becomes
+   `custbody_fin_invoice_pdf`), type **Document**, stored, applied to **Purchase** transactions.
+3. Give the SOAP integration role permission to create files in that folder and edit vendor bills.
+
+Each one is recorded in `invoice_events` (`netsuite_attach`), with NetSuite's own reason when it
+refuses.
+
+### The invoice RESTlet (optional)
+
+Oracle is retiring NetSuite's SOAP web services, which FIN-NSIN and the PDF link above use. The RESTlet in
+`app/netsuite/invoice-restlet` replaces it, and also attaches each invoice PDF to the vendor bill
+FIN-NSB makes. It is a SuiteCloud project a NetSuite admin deploys (its README has the steps):
+
+- **get_file** hands out only PDFs, only from the folders set on the deployment, at most 10 MB.
+- **attach_to_bill** stores the PDF in the folder set on the deployment and attaches it to the
+  bill. A retry reuses the file, so a PDF is never attached twice.
+
+Then set `netsuite_restlet_url` to the deployment's external URL. Every reply carries the
+RESTlet's version, and a different major version is refused, so deploy the RESTlet from the same
+kit release as the workflows. Each attach is recorded in `invoice_events` (`netsuite_attach`).
+
+## Keeping the tables small
+
+Tray data tables hold a limited number of rows, so **FIN-RETAIN** runs daily. A settled invoice
+(no open review or rejection) whose newest row is older than `archive_after_days` is written whole
+to Invoice Archive as `<year>/<id>-row<n>.json`. Only once the file is written is the row cut down
+to what the duplicate checks and learning need. The row stays, so a paid invoice is still caught as
+a duplicate. Opening an archived invoice in the app loads the rest from its file. Archived rows are
+deleted after seven years. Switch FIN-RETAIN on once `archive_folder_id` is set.
+
+## Rejections
+
+A reject needs a reason and a note of at least 10 characters. Each reason has an owner, set in
+the app's Approval policy, and a next step. For most reasons, FIN-REJECT drafts the follow-up to
+the vendor, or the internal note, using Tray's Merlin AI. Nothing is sent from Tray: the owner
+copies the draft. Bank-detail rejections only ever get an internal call-back note.

@@ -37,7 +37,9 @@ const pct = (n: number, d: number) => (d ? n / d : null);
 
 export type FieldStat = { field: string; label: string; read: number; corrected: number; confirmed: number; rate: number | null };
 export type WeekStat = { week: string; docs: number; straight: number; stp: number | null; reviewed: number;
-  fields: number; corrected: number; accuracy: number | null; meanConfidence: number | null };
+  fields: number; corrected: number; accuracy: number | null; meanConfidence: number | null;
+  /** Fixes the pipeline applied from what reviewers kept correcting (applyLearnedFixes). */
+  learned: number };
 export type VendorStat = { vendor: string; docs: number; straight: number; stp: number | null; corrected: number };
 export type ReasonStat = { code: string; count: number };
 
@@ -55,6 +57,9 @@ export type Metrics = {
   correctedRate: number | null;
   docsCorrected: number;          // reviewed invoices with at least one correction
   linesCorrected: number;         // reviewed invoices whose line items were corrected
+  learned: number;                // fixes the pipeline applied from what reviewers kept correcting
+  learnedInvoices: number;        // invoices with at least one
+  learnedUndone: number;          // of those fixes, ones a person then changed
   medianHoursToDecision: number | null;
   meanConfidence: number | null;  // every field read, every invoice
   calibration: { high: { read: number; corrected: number }; low: { read: number; corrected: number } };
@@ -67,7 +72,7 @@ export type Metrics = {
 export function metrics(invoices: Invoice[]): Metrics {
   const docs = invoices.length;
   let straight = 0, held = 0, waiting = 0, nReviewed = 0, fieldsReviewed = 0, corrected = 0, confirmed = 0;
-  let docsCorrected = 0, linesCorrected = 0, confSum = 0, confN = 0;
+  let docsCorrected = 0, linesCorrected = 0, confSum = 0, confN = 0, learned = 0, learnedInvoices = 0, learnedUndone = 0;
   const hours: number[] = [];
   const calibration = { high: { read: 0, corrected: 0 }, low: { read: 0, corrected: 0 } };
   const reasons = new Map<string, number>();
@@ -85,14 +90,23 @@ export function metrics(invoices: Invoice[]): Metrics {
 
     const wk = weekOf(inv.processed_at) ?? "unknown";
     const w = weeks.get(wk) ?? { week: wk, docs: 0, straight: 0, stp: null, reviewed: 0, fields: 0, corrected: 0, accuracy: null,
-      meanConfidence: null, confSum: 0, confN: 0 };
+      meanConfidence: null, learned: 0, confSum: 0, confN: 0 };
     w.docs++; if (isStraight) w.straight++; if (isReviewed) w.reviewed++;
 
     const vName = String(inv.summary?.vendor_name ?? "Unknown");
     const v = vendors.get(vName) ?? { vendor: vName, docs: 0, straight: 0, stp: null, corrected: 0 };
     v.docs++; if (isStraight) v.straight++;
 
-    let docCorrections = 0;
+    let docCorrections = 0, docLearned = 0;
+    // A learned fix is marked on its field (learned) or listed for the lines (line_items_learned).
+    for (const e of Object.values(f)) if (e && typeof e === "object" && !Array.isArray(e) && e.learned) {
+      docLearned++; if (e.by === "human") learnedUndone++;
+    }
+    if (Array.isArray(f.line_items_learned)) {
+      docLearned += f.line_items_learned.length;
+      if (f.Inv_Line_Items_Review?.by === "human") learnedUndone += f.line_items_learned.length;
+    }
+    if (docLearned) { learned += docLearned; learnedInvoices++; w.learned += docLearned; }
     for (const [k, e] of Object.entries(f)) {
       if (!isField(k, e)) continue;
       // The confidence it was read at: a confirmed field keeps it as oc, a corrected one is a person's.
@@ -134,7 +148,7 @@ export function metrics(invoices: Invoice[]): Metrics {
     fieldsReviewed, corrected, confirmed,
     accuracy: fieldsReviewed ? 1 - corrected / fieldsReviewed : null,
     correctedRate: pct(corrected, fieldsReviewed),
-    docsCorrected, linesCorrected,
+    docsCorrected, linesCorrected, learned, learnedInvoices, learnedUndone,
     medianHoursToDecision: median,
     meanConfidence: confN ? confSum / confN : null,
     calibration,

@@ -1,0 +1,132 @@
+# Pre-deploy security scan: secrets (Gitleaks), vulnerable dependencies (OSV-Scanner),
+# insecure code (Semgrep, with this repo's Helix and Tray rules in .semgrep/, run on the
+# app and on the code stages inside exported Tray workflows) and unsafe workflow setup
+# (zizmor for GitHub Actions, scripts/security/tray_workflows.py for Tray).
+#
+# Runs on every pull request to main, and is called by deploy-production.yml before
+# each production deploy. Make "Security scan passed" a required status check on main
+# (Settings → Branches) so nothing merges, and therefore nothing deploys, without it.
+#
+# The scans themselves live in scripts/security/, so developers can run exactly the
+# same check locally: scripts/security/install-tools.sh && scripts/security/scan.sh
+#
+# Supply chain: actions are pinned to full commit SHAs (the comment shows the tag),
+# scanner versions are pinned in scripts/security/versions.env, and Dependabot
+# (.github/dependabot.yml) proposes updates as pull requests.
+
+name: Security scan
+
+on:
+  pull_request:
+    branches: ['main']
+  workflow_call:
+  # On demand, from the Actions tab or the Secure Deploy console's "Run a scan".
+  workflow_dispatch:
+    inputs:
+      reason:
+        description: 'Why this scan was started (shown in the run title)'
+        required: false
+        default: ''
+
+run-name: ${{ github.event_name == 'workflow_dispatch' && format('Scan {0}{1}', github.ref_name, inputs.reason != '' && format(' - {0}', inputs.reason) || '') || '' }}
+
+permissions:
+  contents: read
+
+jobs:
+  scan:
+    name: ${{ matrix.scan }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      security-events: write # only used when the UPLOAD_SARIF variable is 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - scan: secrets
+            tool: gitleaks
+          - scan: dependencies
+            tool: osv-scanner
+          - scan: code
+            tool: semgrep
+          - scan: workflows
+            tool: zizmor
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # the secrets scan reads git history, not just the latest files
+          persist-credentials: false
+
+      - name: Install ${{ matrix.tool }}
+        run: scripts/security/install-tools.sh ${{ matrix.tool }}
+
+      - name: Scan for ${{ matrix.scan }}
+        env:
+          # Dependency findings at or above this CVSS score block (7.0 = High and Critical).
+          BLOCK_CVSS: '7.0'
+          # Pull requests: only the commits the PR adds. Deploys: the whole history,
+          # because a secret deleted in a later commit is still in the repository.
+          SECRETS_SCOPE: ${{ github.event_name == 'pull_request' && 'range' || 'history' }}
+          GITLEAKS_LOG_OPTS: ${{ github.event_name == 'pull_request' && format('{0}..{1}', github.event.pull_request.base.sha, github.event.pull_request.head.sha) || '' }}
+        run: scripts/security/scan.sh ${{ matrix.scan }}
+
+      - name: Keep the reports
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: security-reports-${{ matrix.scan }}
+          path: security-reports/
+          if-no-files-found: ignore
+          retention-days: 30
+
+      # Optional: show findings in the repository's Security tab and as pull request
+      # annotations. Needs GitHub code scanning (free for public repositories; private
+      # repositories need GitHub Code Security). Turn on with a repository variable
+      # UPLOAD_SARIF = true.
+      - name: Upload to GitHub code scanning
+        if: always() && vars.UPLOAD_SARIF == 'true' && hashFiles(format('security-reports/{0}.sarif', matrix.tool)) != ''
+        continue-on-error: true
+        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          sarif_file: security-reports/${{ matrix.tool }}.sarif
+          category: ${{ matrix.scan }}
+
+  # Tests the scan itself: the Helix rules still catch what they should (and nothing
+  # they shouldn't), and the pass/block policy still behaves as documented. A change
+  # that weakens either fails here.
+  selftest:
+    name: scan self-test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install the scanners
+        run: scripts/security/install-tools.sh
+
+      - name: Self-test
+        run: scripts/security/selftest.sh | tee -a "$GITHUB_STEP_SUMMARY"
+        shell: bash # with pipefail, so a failing test fails the step despite the tee
+
+  # One stable check name to require in branch protection, whatever runs above.
+  gate:
+    name: Security scan passed
+    needs: [scan, selftest]
+    if: always()
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check every scan passed
+        env:
+          SCAN: ${{ needs.scan.result }}
+          SELFTEST: ${{ needs.selftest.result }}
+        run: |
+          if [[ "$SCAN" != "success" || "$SELFTEST" != "success" ]]; then
+            echo "Blocked: scans=$SCAN, self-test=$SELFTEST."
+            echo "Open the failed job above; its summary lists each finding and how to fix it."
+            exit 1
+          fi
+          echo "All security scans passed."

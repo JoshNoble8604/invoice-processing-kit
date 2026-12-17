@@ -1,0 +1,11 @@
+# Paths Semgrep skips. This file replaces Semgrep's defaults, so keep the generic ones.
+node_modules/
+dist/
+.security-tools/
+security-reports/
+.helix/
+.nitro/
+
+# Rule tests: annotated examples of bad code, checked by scripts/security/selftest.sh.
+.semgrep/*.ts
+

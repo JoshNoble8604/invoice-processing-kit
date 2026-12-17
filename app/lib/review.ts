@@ -6,6 +6,26 @@ export type FieldValue = { v: unknown; c: number | null; by?: string; was?: unkn
   b?: { page: number; left: number; top: number; width: number; height: number } };
 export type Finding = { field?: string; code?: string; message?: string; value?: string };
 
+/** What NetSuite held for an invoice when it was read (applyNetsuiteFindings in lib/validation.js). */
+export type NetsuiteSnapshot = {
+  po_number: string | null;
+  po: { id: string; number: string; status: string; vendor_id: string | null; vendor: string | null; currency: string | null;
+    total: number; billed: number; remaining: number;
+    /** [item, memo, quantity, rate, amount, quantity billed, PO line number] */
+    lines: Array<[string, string, number | null, number | null, number, number | null, (number | null)?]>; lines_total: number; also: boolean } | null;
+  vendor: { id: string; name: string | null; currency: string | null; terms: string | null; inactive: boolean } | null;
+  /** The vendor bill FIN-NSB made when the invoice was approved, or why it made none. */
+  bill?: NetsuiteBill | null;
+};
+
+export type NetsuiteBill = { id?: string; number?: string | null; ref?: string | null; status?: string | null; total?: number | null;
+  error?: string; skipped?: boolean; at?: string;
+  /** From FIN-NSPAY, hourly. */ paid?: boolean; paid_at?: string; missing?: boolean; checked_at?: string };
+
+/** Where a NetSuite record opens. Set your NetSuite account id here. */
+export const NETSUITE_APP = "https://<netsuite account id>.app.netsuite.com";
+export const netsuiteBillUrl = (id: string) => `${NETSUITE_APP}/app/accounting/transactions/vendbill.nl?id=${encodeURIComponent(id)}`;
+
 export type Invoice = {
   row_id: string;
   drive_item_id: string;
@@ -14,7 +34,10 @@ export type Invoice = {
   summary: Record<string, any> | null;
   fields: Record<string, any> | null;
   validation: { errors?: Finding[]; warnings?: Finding[]; low_confidence_fields?: Array<{ field: string; confidence: number; required?: boolean }>;
-    review_reason?: string | null; decisions?: Array<{ decision: string; by: string; at: string; note?: string; corrected?: string[] }> } | null;
+    review_reason?: string | null; decisions?: Array<{ decision: string; by: string; at: string; note?: string; corrected?: string[] }>;
+    netsuite?: NetsuiteSnapshot | null;
+    /** Where each document starts, when FIN-P found several in one PDF (SEVERAL_DOCUMENTS). */
+    split?: Array<{ from: number; to: number; number?: string | null }> } | null;
   review_state: string | null;
   processed_at: string | null;
   ledger: { status?: string; route?: string; note?: string; claimed_at?: string } | null;
@@ -58,7 +81,7 @@ export function bucketOf(inv: Invoice): Bucket {
  * which outranks a size or date hold.
  */
 const SEVERITY: Record<string, number> = {
-  NOT_A_BILL: 0, BANK_DETAILS_CHANGED: 0, DUPLICATE_INVOICE: 1, POSSIBLE_DUPLICATE: 1, ALREADY_PAID: 2, VENDOR_IS_CUSTOMER: 3, BILLED_TO_OTHER_COMPANY: 3,
+  NOT_A_BILL: 0, SEVERAL_DOCUMENTS: 0, BANK_DETAILS_CHANGED: 0, DUPLICATE_INVOICE: 1, POSSIBLE_DUPLICATE: 1, ALREADY_PAID: 2, VENDOR_IS_CUSTOMER: 3, BILLED_TO_OTHER_COMPANY: 3,
   IBAN_CHECKSUM: 4, ROUTING_CHECKSUM: 4, VAT_CHECKSUM: 4, BAD_SORT_CODE: 4,
   DOES_NOT_ADD_UP: 5, SUSPECTED_MISREAD: 5, TAX_RATE_MISMATCH: 5,
   DUE_DATE_IMPLAUSIBLE: 6, DUE_BEFORE_INVOICE: 6, OVER_APPROVAL_LIMIT: 7,
@@ -67,8 +90,8 @@ const SEVERITY: Record<string, number> = {
 
 /**
  * Bill To as the name it is addressed to. Invoices read before the pipeline trimmed it (billToName
- * in the Pharma rules) carry the whole address block: "Jane Doe, Northwind Traders, 6th Floor 6
- * Devonshire Square, London". The name is what comes before the bill-to street.
+ * in the Pharma rules) carry the whole address block: "Sam Lee, Northwind Traders, 14 Example
+ * Wharf, Sampleford". The name is what comes before the bill-to street.
  */
 export function billToName(billTo: unknown, street: unknown): string {
   const b = String(billTo ?? ""), st = String(street ?? "").trim();
@@ -132,12 +155,50 @@ export const DATE_FIELDS = new Set(["Inv_Invoice_Date", "Inv_Due_Date"]);
 /** The currencies a reviewer picks from; the code is what the pipeline checks limits and totals in. */
 export const CURRENCY_CODES = ["USD", "EUR", "GBP", "CAD", "AUD", "NZD", "CHF", "JPY", "SEK", "NOK", "DKK", "SGD", "HKD", "INR", "MXN", "BRL", "ZAR", "AED", "PLN", "CNY"];
 
-/** Field names arrive as Inv_Bank_IBAN; people read "Bank IBAN". */
+/** Field names arrive as Inv_Bank_IBAN; people read "Bank IBAN", or the name an admin gave it. */
 export function label(field: string): string {
   const line = /^line:(\d+)(?::(description|quantity|unit_price|amount))?$/.exec(String(field || ""));
   if (line) return `Line ${Number(line[1]) + 1}${line[2] ? ` ${line[2].replace("_", " ")}` : ""}`;
-  return String(field || "").replace(/^Inv_/, "").replace(/_/g, " ");
+  const named = FIELD_LABELS.get(String(field || ""));
+  if (named) return named;
+  return String(field || "").replace(/^(Inv|Custom)_/, "").replace(/_/g, " ");
 }
+
+/* ---- Field settings: names, hidden fields and custom fields an admin set (the Fields page) ---- */
+
+export type CustomFieldDef = { key: string; label: string; type: "text" | "number" | "date"; required: boolean; guide: string };
+/** The Rules page's settings, kept in the same versioned document as the fields. */
+export type RulesSettings = { limits?: Record<string, number>; own_company_names?: string[]; warn_only?: string[]; netsuite?: "hold" | "warn" | "off" };
+export type FieldSettings = { fields: Record<string, { label?: string; hidden?: boolean; guide?: string }>; custom: CustomFieldDef[]; rules?: RulesSettings };
+
+/** Stored field name -> the label an admin gave it, or a custom field's name. */
+const FIELD_LABELS = new Map<string, string>();
+/** The built-in groups as shipped, before any field is hidden or added. */
+const BASE_GROUPS: Array<{ title: string; keys: string[] }> = [];
+export const CUSTOM_GROUP = "Your fields";
+
+/**
+ * Apply the field settings to the labels and groups the detail view uses. Hidden fields leave
+ * their group; custom fields get a group of their own. FIELD_GROUPS is changed in place, so
+ * every importer sees it.
+ */
+export function applyFieldSettings(settings: FieldSettings | null | undefined): void {
+  if (!BASE_GROUPS.length) FIELD_GROUPS.forEach((g) => BASE_GROUPS.push({ title: g.title, keys: [...g.keys] }));
+  FIELD_LABELS.clear();
+  const s = settings ?? { fields: {}, custom: [] };
+  const hidden = new Set<string>();
+  Object.entries(s.fields ?? {}).forEach(([name, o]) => {
+    const stored = STORED[name];
+    if (!stored) return;
+    if (o.label) FIELD_LABELS.set(stored, o.label);
+    if (o.hidden) hidden.add(stored);
+  });
+  (s.custom ?? []).forEach((c) => FIELD_LABELS.set(`Custom_${c.key}`, c.label));
+  const groups = BASE_GROUPS.map((g) => ({ title: g.title, keys: g.keys.filter((k) => !hidden.has(k)) })).filter((g) => g.keys.length);
+  if (s.custom?.length) groups.splice(1, 0, { title: CUSTOM_GROUP, keys: s.custom.map((c) => `Custom_${c.key}`) });
+  FIELD_GROUPS.splice(0, FIELD_GROUPS.length, ...groups);
+}
+
 
 /** An amount in its own currency. Never converted. */
 export function money(n: unknown, currency?: string | null): string {
@@ -232,7 +293,7 @@ const BANK = ["Inv_Bank_Name", "Inv_Bank_Account_Number", "Inv_Bank_Sort_Code", 
 // right, and the banner at the top already says what is wrong.
 // The approval limit is policy about the amount, not doubt about how it was read.
 const ABOUT_THE_DOCUMENT = new Set(["DUPLICATE_INVOICE", "POSSIBLE_DUPLICATE", "BILLED_TO_OTHER_COMPANY", "ALREADY_PAID", "PARTLY_PAID", "CREDIT_NOTE_ON_FILE",
-  "OVER_APPROVAL_LIMIT", "NO_APPROVAL_LIMIT", "NOT_A_BILL"]);
+  "OVER_APPROVAL_LIMIT", "NO_APPROVAL_LIMIT", "NOT_A_BILL", "SEVERAL_DOCUMENTS"]);
 
 // Findings that doubt the reading of a field, so a person can confirm the value is right.
 const ABOUT_THE_READ = new Set(["NOT_ON_PAGE", "SUSPECTED_MISREAD", "DOES_NOT_ADD_UP"]);
@@ -332,6 +393,7 @@ export function nextStep(inv: Invoice): string | null {
   const amount = `${money(s.total, s.currency)}${s.vendor_name ? ` with ${s.vendor_name}` : ""}`;
   if (codes.has("NOT_A_BILL")) return "Reject it, or correct the kind if it is a bill.";
   if (codes.has("BANK_DETAILS_CHANGED") || codes.has("NEW_BANK_DETAILS")) return "Call the vendor back on a number you already hold (never one on the invoice) and record the call below; someone other than the approver must make it.";
+  if (codes.has("NEW_VENDOR")) return "First bill from this vendor. Check they are a real supplier someone here buys from (a contract, a PO or the person who ordered) before approving; later bills from them then flow on their own.";
   if (codes.has("DUPLICATE_INVOICE")) return "Compare it with the invoice on file below. If it is the same bill, reject it as a duplicate; approve only if it is a separate charge.";
   if (codes.has("POSSIBLE_DUPLICATE")) return "Same vendor and amount as an invoice on file, under a number that reads differently. Compare them below; reject it if it is the same bill.";
   if (codes.has("BILLED_TO_OTHER_COMPANY")) return "It is addressed to another company. Reject it unless it was meant for us, and if so add that name to own_company_names.";

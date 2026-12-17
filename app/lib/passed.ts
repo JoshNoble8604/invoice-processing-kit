@@ -32,7 +32,7 @@ export type ChecksView = {
 
 export const CHECK_ORDER = ["is_bill", "required", "page_text", "on_page", "confidence", "currency", "totals", "lines",
   "tax_rate", "dates", "due_date", "vendor", "bill_to", "vat", "iban", "sort_code", "routing", "limit",
-  "duplicate", "paid", "bank"];
+  "duplicate", "paid", "bank", "custom", "erp_vendor", "po"];
 
 const TITLES: Record<string, string> = {
   is_bill: "It is a bill", required: "Required fields present", page_text: "The page has readable text",
@@ -42,6 +42,8 @@ const TITLES: Record<string, string> = {
   bill_to: "Addressed to us", vat: "VAT number check digits", iban: "IBAN check digits", sort_code: "Sort code is six digits",
   routing: "Routing number check digit", limit: "Within the auto-approval limit",
   duplicate: "Not a duplicate", paid: "Not already paid or credited", bank: "Bank details known for this vendor",
+  custom: "Your own fields read",
+  erp_vendor: "Vendor set up in NetSuite", po: "Matches its purchase order in NetSuite",
 };
 
 /** Why a check that matters did not run, when it can be said from the record. */
@@ -51,6 +53,7 @@ const WHY_NOT: Record<string, string> = {
   routing: "no routing number printed", bank: "no bank details printed",
   limit: "not payable, or no currency or total to compare",
   duplicate: "no vendor and invoice number to match on", paid: "no vendor and invoice number to match on",
+  po: "no PO number printed",
 };
 
 // The same kinds as PAYMENT_KINDS in lib/validation.js: a payment settles a bill, it is not one.
@@ -133,6 +136,12 @@ function detailFor(id: string, status: CheckStatus, inv: Invoice, all: Invoice[]
     case "bank":
       return status === "held" ? finding(["BANK_DETAILS_CHANGED", "NEW_BANK_DETAILS"]) ?? "The bank details are not confirmed."
         : `Same bank details as an approved earlier invoice from ${s.vendor_name ?? "this vendor"}.`;
+    case "custom": {
+      if (status === "held") return finding(["CUSTOM_FIELD_MISSING", "CUSTOM_FIELD_UNSURE"]) ?? "A required field of your own was not read.";
+      const mine = Object.keys((inv.fields as any) ?? {}).filter((k) => /^Custom_/.test(k));
+      if (status === "noted") return `Every required field of your own was found; ${(inv.validation?.low_confidence_fields ?? []).filter((l) => /^Custom_/.test(l.field)).map((l) => label(l.field)).join(", ")} not clearly.`;
+      return mine.length ? `${mine.map(label).join(", ")} found on the page.` : "No field of your own is printed on this invoice; none is required.";
+    }
     case "limit":
       return status === "held" ? finding(["OVER_APPROVAL_LIMIT", "NO_APPROVAL_LIMIT"]) ?? "Over the limit."
         : `${money(s.total, cur)} is within the auto-approval limit for ${cur ?? "its currency"}.`;
@@ -145,6 +154,16 @@ function detailFor(id: string, status: CheckStatus, inv: Invoice, all: Invoice[]
       if (status === "held") return `Read below 85%: ${low.filter((l) => l.required).map((l) => `${label(l.field)} ${Math.round(l.confidence * 100)}%`).join(", ")}.`;
       if (status === "noted") return `Every value that decides the payment read at 85% or better; ${low.map((l) => label(l.field)).join(", ")} lower.`;
       return "Every value that decides the payment was read at 85% or better.";
+    }
+    case "erp_vendor": {
+      if (status === "held") return finding(["VENDOR_NOT_IN_NETSUITE", "VENDOR_INACTIVE_IN_NETSUITE", "NETSUITE_UNAVAILABLE"]) ?? "";
+      const nv = inv.validation?.netsuite?.vendor;
+      return nv ? `${nv.name ?? "The vendor"} is vendor ${nv.id} in NetSuite${nv.terms ? `, terms ${nv.terms}` : ""}.` : "Found in NetSuite.";
+    }
+    case "po": {
+      if (status === "held") return finding(["PO_NOT_FOUND", "PO_VENDOR_MISMATCH", "PO_NOT_OPEN", "PO_CURRENCY_MISMATCH", "PO_AMOUNT_EXCEEDED"]) ?? "";
+      const p = inv.validation?.netsuite?.po;
+      return p ? `PO ${p.number} is ${p.status.toLowerCase()} with ${p.vendor ?? "this vendor"}: ${money(p.total, p.currency)} ordered, ${money(p.billed, p.currency)} billed, ${money(p.remaining, p.currency)} left, which covers this invoice.` : "";
     }
     case "iban": return status === "held" ? finding(["IBAN_CHECKSUM"]) ?? "" : `IBAN ${fv(inv, "Inv_Bank_IBAN")} passes its check digits.`;
     case "routing": return status === "held" ? finding(["ROUTING_CHECKSUM"]) ?? "" : `Routing number ${fv(inv, "Inv_Bank_Routing_Number")} passes its check digit.`;
