@@ -3,6 +3,7 @@ import { z } from "zod";
 import { callFinApi } from "../lib/finapi";
 import { REJECT_CODES } from "../lib/rejections";
 import { APP_USERS } from "./_shared/access";
+import { refuseCrossSite } from "./_shared/request";
 
 /** Only people holding one of the app's Helix roles (functions/_shared/access.ts). */
 export const access = APP_USERS;
@@ -48,6 +49,7 @@ export const output = z.object({
 });
 
 export default defineFunction<typeof input>(async (ctx) => {
+  refuseCrossSite(ctx as any);
   // Attributed to the signed-in Tray user. Never a name typed in the browser.
   const who = (ctx as any).userId ?? (ctx as any).identity?.user?.id ?? "unidentified session";
   // "split" closes an invoice settled at once: only the split itself (split.post.ts) may record it,
@@ -72,4 +74,4 @@ export default defineFunction<typeof input>(async (ctx) => {
   } catch (e: any) {
     return { ok: false, review_state: "", moved_to: null, message: String(e?.message ?? e) };
   }
-});
+}, { input });

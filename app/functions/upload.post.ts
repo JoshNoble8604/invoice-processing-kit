@@ -3,6 +3,7 @@ import { z } from "zod";
 import { MAX_UPLOAD_BYTES, uploadName } from "../lib/upload";
 import { callFinApi } from "../lib/finapi";
 import { APP_USERS } from "./_shared/access";
+import { refuseCrossSite } from "./_shared/request";
 import { putInInbox } from "./_shared/inbox";
 
 /** Only people holding one of the app's Helix roles (functions/_shared/access.ts). */
@@ -27,6 +28,7 @@ export const input = z.object({
 export const output = z.object({ ok: z.boolean(), name: z.string().default(""), message: z.string().default("") });
 
 export default defineFunction<typeof input>(async (ctx) => {
+  refuseCrossSite(ctx as any);
   const c = ctx.config as any;
   if (!c?.driveId || !c?.inboxFolderId) return { ok: false, name: "", message: "The inbox folder is not configured." };
 
@@ -50,4 +52,4 @@ export default defineFunction<typeof input>(async (ctx) => {
     ctx.log.warn("Sweep after upload failed; the change notification will pick it up", { error: String(e?.message ?? e) });
   }
   return { ok: true, name: stored, message: "" };
-});
+}, { input });

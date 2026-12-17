@@ -16,4 +16,4 @@ export default defineFunction<typeof input>(async (ctx) => {
   } catch (e: any) {
     return { ok: false, message: String(e?.message ?? e), feedback: [] };
   }
-});
+}, { input });

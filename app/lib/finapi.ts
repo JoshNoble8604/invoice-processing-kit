@@ -59,5 +59,6 @@ export async function callFinApi<T>(ctx: FinApiContext, body: Record<string, unk
 }
 
 function safeJson(s: string): unknown {
-  try { return JSON.parse(s); } catch { return { message: s.slice(0, 200) }; }
+  // A reply that is not JSON comes from the gateway, not FIN-API: never pass its text on.
+  try { return JSON.parse(s); } catch { return { message: "FIN-API sent a reply that could not be read." }; }
 }

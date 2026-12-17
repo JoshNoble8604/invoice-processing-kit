@@ -2,6 +2,7 @@ import { defineFunction } from "@trayai/helix-sdk";
 import { z } from "zod";
 import { callFinApi } from "../lib/finapi";
 import { APP_USERS } from "./_shared/access";
+import { refuseCrossSite } from "./_shared/request";
 
 /** Only people holding one of the app's Helix roles (functions/_shared/access.ts). */
 export const access = APP_USERS;
@@ -19,6 +20,7 @@ export const input = z.object({
 export const output = z.object({ ok: z.boolean(), message: z.string().default("") });
 
 export default defineFunction<typeof input>(async (ctx) => {
+  refuseCrossSite(ctx as any);
   const who = String((ctx as any).userId ?? (ctx as any).identity?.user?.id ?? "");
   try {
     const r = await callFinApi<any>(ctx as any, {
@@ -28,4 +30,4 @@ export default defineFunction<typeof input>(async (ctx) => {
   } catch (e: any) {
     return { ok: false, message: String(e?.message ?? e) };
   }
-});
+}, { input });

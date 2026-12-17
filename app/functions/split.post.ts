@@ -4,6 +4,7 @@ import { PDFDocument } from "pdf-lib";
 import { callFinApi } from "../lib/finapi";
 import { checkParts, MAX_PARTS, pagesText, partName, splitNote } from "../lib/split";
 import { APP_USERS } from "./_shared/access";
+import { refuseCrossSite } from "./_shared/request";
 import { putInInbox, readInvoicePdf } from "./_shared/inbox";
 
 /** Only people holding one of the app's Helix roles (functions/_shared/access.ts). */
@@ -34,6 +35,7 @@ export const output = z.object({
 });
 
 export default defineFunction<typeof input>(async (ctx) => {
+  refuseCrossSite(ctx as any);
   const who = (ctx as any).userId ?? (ctx as any).identity?.user?.id ?? "unidentified session";
   const pdf = await readInvoicePdf(ctx, ctx.input.drive_item_id);
   if (!pdf.ok) return { ok: false, message: pdf.message, names: [] };
@@ -85,4 +87,4 @@ export default defineFunction<typeof input>(async (ctx) => {
     return { ok: false, names, message: `The ${names.length} parts are in New Invoices, but the original was not closed: ${closed?.message ?? "FIN-API refused"}. Do not split it again: reject it as "Something else", noting it was split.` };
   }
   return { ok: true, names, message: `Split into ${names.length} invoices. Each is being read and will appear in the queue.` };
-});
+}, { input });
