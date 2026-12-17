@@ -1,0 +1,52 @@
+# Rules for Tray code stages (script steps).
+#
+# scripts/security/tray_workflows.py extracts each script step from the exported
+# workflow.json files, and the code scan runs these rules on them alongside the
+# public JavaScript rules and .semgrep/helix.yml. In a code stage, `input` (the
+# step's first parameter) carries whatever the step's variables map in, usually
+# the trigger's data, so it is untrusted.
+#
+# Severity ERROR blocks a deploy; WARNING is reported but does not block.
+# Tests: .semgrep/tray.ts (run by scripts/security/selftest.sh).
+
+rules:
+  - id: tray-code-stage-runs-input-as-code
+    severity: ERROR
+    languages: [javascript, typescript]
+    message: >-
+      This code stage runs text from its input as code (eval, Function or a string
+      timer). Whoever controls that input, usually whoever starts the workflow, can
+      run anything with the workflow's access. Parse the input as data instead
+      (JSON.parse, or check it against a fixed list of allowed values).
+    metadata:
+      category: security
+      cwe: "CWE-95: Eval Injection"
+      confidence: HIGH
+    mode: taint
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - pattern-inside: |
+                  exports.step = function ($INPUT, ...) { ... }
+              - pattern-inside: |
+                  exports.step = async function ($INPUT, ...) { ... }
+              - pattern-inside: |
+                  exports.step = ($INPUT, ...) => { ... }
+              - pattern-inside: |
+                  exports.step = async ($INPUT, ...) => { ... }
+          - pattern: $INPUT
+    pattern-sinks:
+      - pattern-either:
+          - pattern: eval(...)
+          - pattern: Function(...)
+          - pattern: new Function(...)
+          - pattern: setTimeout($CODE, ...)
+          - pattern: setInterval($CODE, ...)
+          - pattern: $VM.runInNewContext(...)
+          - pattern: $VM.runInThisContext(...)
+          - pattern: $VM.runInContext(...)
+          - pattern: new $VM.Script(...)
+    pattern-sanitizers:
+      - pattern: JSON.parse(...)
+      - pattern: Number(...)
+      - pattern: parseInt(...)

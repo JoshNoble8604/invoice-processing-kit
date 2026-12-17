@@ -1,0 +1,17 @@
+# Gitleaks configuration: the built-in rules, plus paths that never hold real secrets.
+# To silence one specific false positive, add its fingerprint to .gitleaksignore
+# instead of widening these paths.
+title = "Helix app secret scanning"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Generated, vendored and report files"
+paths = [
+  '''(^|/)node_modules/''',
+  '''(^|/)package-lock\.json$''',
+  '''(^|/)dist/''',
+  '''(^|/)\.security-tools/''',
+  '''(^|/)security-reports/''',
+]

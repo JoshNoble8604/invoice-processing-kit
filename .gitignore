@@ -3,3 +3,7 @@ dist/
 .helix/
 .DS_Store
 tray/config.json
+
+.security-tools/
+security-reports/
+__pycache__/

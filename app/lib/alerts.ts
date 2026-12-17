@@ -127,7 +127,8 @@ export async function logNew(kv: Kv, log: Log, alerts: Alert[]): Promise<Alert[]
 
 export const POSTED_KEY = "alerts:posted";
 
-const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+const esc = (s: string) =>
+  s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 
 /** One Teams message (HTML) for the alerts that are new this run. */
 export function teamsMessage(alerts: Alert[], appUrl?: string): string {

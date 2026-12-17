@@ -1,0 +1,9 @@
+# Accepted dependency risks. OSV-Scanner reads this file automatically.
+#
+# Each entry needs a reason and an expiry date, so an exception is reviewed in a pull
+# request like any other change and cannot stay forever by accident. Example:
+#
+# [[IgnoredVulns]]
+# id = "GHSA-xxxx-xxxx-xxxx"
+# ignoreUntil = 2027-03-31
+# reason = "Only reachable from the local dev server; tracked in SEC-123."
