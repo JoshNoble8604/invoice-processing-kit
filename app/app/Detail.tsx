@@ -285,6 +285,8 @@ export default function Detail({ invoice, onBack, onDecided, all = [], onOpen, c
   });
   const groupOf = (k: string) => FIELD_GROUPS.find((g) => g.keys.includes(k))?.title;
   const settled = invoice.review_state === "approved" || invoice.review_state === "rejected";
+  // a decided invoice has nothing left to check, so its field groups carry no "to check" chips
+  const decided = settled || invoice.review_state === "auto_approved";
   const controls = useMemo(() => controlsView(invoice), [invoice]);
   // A settled invoice cannot be changed, but its read can still be checked.
   const locked = settled && !checking;
@@ -428,7 +430,7 @@ export default function Detail({ invoice, onBack, onDecided, all = [], onOpen, c
         </section>
 
         <section className="facts" aria-label="What was read">
-          {issues.length > 0 && (
+          {issues.length > 0 && invoice.review_state !== "approved" && (
             <div className="issues">
               {issues.map((f, i) => (
                 <div key={i} className={`issue ${MONEY_FINDINGS.has(f.code ?? "") ? "red" : "amber"}`}>
@@ -436,6 +438,13 @@ export default function Detail({ invoice, onBack, onDecided, all = [], onOpen, c
                 </div>
               ))}
             </div>
+          )}
+          {/* once approved, a finding is what a person already decided past, not a current warning */}
+          {issues.length > 0 && invoice.review_state === "approved" && (
+            <details className="warnings">
+              <summary>Held for {issues.length === 1 ? "1 finding" : `${issues.length} findings`} before it was approved</summary>
+              <ul>{issues.map((f, i) => <li key={i}><strong>{codeTitle(f.code)}</strong> {f.message}</li>)}</ul>
+            </details>
           )}
           {step && !settled && <p className="next-step"><strong>What to do:</strong> {step}</p>}
           {matches.length > 0 && (
@@ -565,8 +574,8 @@ export default function Detail({ invoice, onBack, onDecided, all = [], onOpen, c
               <details className="group" key={g.title} open={openGroups.has(g.title)}
                 onToggle={(e) => toggleGroup(g.title, (e.currentTarget as HTMLDetailsElement).open)}>
                 <summary><h3>{g.title}</h3>
-                  {red > 0 && <span className="conf flag">{red} to check</span>}
-                  {amber > 0 && <span className="conf lowc">{amber} low confidence</span>}
+                  {red > 0 && !decided && <span className="conf flag">{red} to check</span>}
+                  {amber > 0 && !decided && <span className="conf lowc">{amber} low confidence</span>}
                   {sugg > 0 && <span className="conf human">{sugg} suggested</span>}
                 </summary>
                 {shownKeys.map(fieldRow)}
@@ -930,7 +939,8 @@ function NetsuitePanel({ ns, inv, onPosted }: { ns: NonNullable<NonNullable<Invo
   const [posting, setPosting] = useState(false);
   const [postMsg, setPostMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const bill = ns.bill ?? null;
-  const approved = inv.review_state === "approved";
+  // FIN-P bills an invoice it approves automatically too (FIN-NSB), so show that bill as well; filed documents have nothing to bill
+  const approved = inv.review_state === "approved" || (inv.review_state === "auto_approved" && inv.summary?.payable !== false);
   async function postAgain() {
     setPosting(true); setPostMsg(null);
     try {
@@ -961,7 +971,8 @@ function NetsuitePanel({ ns, inv, onPosted }: { ns: NonNullable<NonNullable<Invo
       {po && (
         <>
           <p className="small">
-            <strong>PO {po.number}</strong> <span className="muted">· {po.status} · {po.vendor ?? "—"}</span><br />
+            {/* ns.po is saved when the invoice is checked, so once a bill exists its status and billed figures predate that bill */}
+            <strong>PO {po.number}</strong> <span className="muted">· {approved && bill?.id ? "as checked, before this bill" : po.status} · {po.vendor ?? "—"}</span><br />
             {money(po.total, po.currency)} ordered · {money(po.billed, po.currency)} billed · <strong>{money(po.remaining, po.currency)} left</strong>
             {typeof net === "number" && <> · this invoice {money(net, s.currency)} net</>}
           </p>
