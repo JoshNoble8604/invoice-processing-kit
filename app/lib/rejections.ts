@@ -121,4 +121,6 @@ export function rejectionsCsv(list: Invoice[], names: Record<string, string> = {
   return [head, ...rows].map((r) => r.map(cell).join(",")).join("\n") + "\n";
 }
 
-export const draftKey = (driveItemId: string, rejectionId: string) => `rejdraft:${driveItemId}:${rejectionId}`;
+// Encoded: KV folds / : ? in a key, so a raw id could name another invoice's slot. SharePoint ids
+// are letters and digits, so kept drafts keep their keys.
+export const draftKey = (driveItemId: string, rejectionId: string) => `rejdraft:${encodeURIComponent(driveItemId)}:${rejectionId}`;

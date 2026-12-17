@@ -2,6 +2,7 @@ import { defineFunction } from "@trayai/helix-sdk";
 import { z } from "zod";
 import { callFinApi } from "../lib/finapi";
 import { APP_USERS } from "./_shared/access";
+import { refuseCrossSite } from "./_shared/request";
 
 /** Only people holding one of the app's Helix roles (functions/_shared/access.ts). */
 export const access = APP_USERS;
@@ -25,6 +26,7 @@ export const input = z.object({
       limits: z.record(z.string().max(10), z.number().min(0)).optional(),
       own_company_names: z.array(z.string().max(80)).max(10).optional(),
       warn_only: z.array(z.string().max(40)).max(20).optional(),
+      netsuite: z.enum(["hold", "warn", "off"]).optional(),
     }).optional(),
   }),
   // The version the admin was looking at; FIN-API refuses the save if it has changed since.
@@ -35,6 +37,7 @@ export const input = z.object({
 export const output = z.object({ ok: z.boolean(), message: z.string().default(""), view: z.any().nullable() });
 
 export default defineFunction<typeof input>(async (ctx) => {
+  refuseCrossSite(ctx as any);
   const who = String((ctx as any).userId ?? (ctx as any).identity?.user?.id ?? "");
   try {
     const r = await callFinApi<any>(ctx as any, {
@@ -44,4 +47,4 @@ export default defineFunction<typeof input>(async (ctx) => {
   } catch (e: any) {
     return { ok: false, message: String(e?.message ?? e), view: null };
   }
-});
+}, { input });

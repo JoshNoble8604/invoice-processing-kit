@@ -3,6 +3,7 @@ import { z } from "zod";
 // A deployed function must import the agent so it registers; helix dev loads _agents/ itself.
 import "./_agents/invoice-desk";
 import { APP_USERS } from "./_shared/access";
+import { refuseCrossSite } from "./_shared/request";
 
 /** Only people holding one of the app's Helix roles (functions/_shared/access.ts). */
 export const access = APP_USERS;
@@ -17,8 +18,17 @@ export const input = z.object({
 });
 
 export default defineFunction<typeof input>(async (ctx) => {
+  refuseCrossSite(ctx as any);
   const { sessionId, prompt, approvals } = ctx.input;
+  // A session (its messages and its held decisions) belongs to the person who started it.
+  const me = String(ctx.identity?.user?.id ?? "");
+  if (!me) return ctx.error(401, "Not signed in.");
+  const kv = ctx.kv();
+  const owner = (id: string) => `agent-session:${encodeURIComponent(id)}`;
+  if (sessionId && (await kv.getItem(owner(sessionId))) !== me) return ctx.error(403, "That conversation is someone else's. Start a new one.");
+  if (!sessionId && approvals) return ctx.error(400, "Approvals need the conversation they belong to.");
   const result = await ctx.agent("invoice-desk").generate(approvals ? { sessionId, approvals } : { sessionId, prompt });
+  if (!sessionId) await kv.setItem(owner(result.sessionId), me);
   return {
     sessionId: result.sessionId,
     status: result.status,

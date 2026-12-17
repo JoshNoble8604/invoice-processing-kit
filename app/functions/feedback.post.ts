@@ -2,6 +2,7 @@ import { defineFunction } from "@trayai/helix-sdk";
 import { z } from "zod";
 import { AREAS, MAX_TEXT, makeFeedback, saveFeedback } from "../lib/feedback";
 import { APP_USERS } from "./_shared/access";
+import { refuseCrossSite } from "./_shared/request";
 
 /** Only people holding one of the app's Helix roles (functions/_shared/access.ts). */
 export const access = APP_USERS;
@@ -15,6 +16,7 @@ export const input = z.object({
 export const output = z.object({ ok: z.boolean(), id: z.string().default(""), message: z.string().default("") });
 
 export default defineFunction<typeof input>(async (ctx) => {
+  refuseCrossSite(ctx as any);
   // Attributed to the signed-in Tray user. Never a name typed in the browser.
   const who = String((ctx as any).userId ?? (ctx as any).identity?.user?.id ?? "");
   try {
@@ -26,4 +28,4 @@ export default defineFunction<typeof input>(async (ctx) => {
     ctx.log.warn("Feedback not saved", { error: String(e?.message ?? e) });
     return { ok: false, id: "", message: String(e?.message ?? e) };
   }
-});
+}, { input });

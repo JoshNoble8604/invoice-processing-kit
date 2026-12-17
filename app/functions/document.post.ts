@@ -1,6 +1,7 @@
 import { defineFunction } from "@trayai/helix-sdk";
 import { z } from "zod";
 import { APP_USERS } from "./_shared/access";
+import { refuseCrossSite } from "./_shared/request";
 import { readInvoicePdf } from "./_shared/inbox";
 
 /** Only people holding one of the app's Helix roles (functions/_shared/access.ts). */
@@ -25,12 +26,13 @@ export const output = z.object({
 });
 
 export default defineFunction<typeof input>(async (ctx) => {
+  refuseCrossSite(ctx as any);
   const pdf = await readInvoicePdf(ctx, ctx.input.drive_item_id);
   if (!pdf.ok) return { ok: false, content_base64: "", name: pdf.name, message: pdf.message };
   const driveId = String((ctx.config as any)?.driveId ?? "");
   return { ok: true, content_base64: Buffer.from(pdf.bytes).toString("base64"), name: pdf.name, message: "",
     words: await readWords(ctx, ctx.http.authed("sharepoint"), driveId) };
-});
+}, { input });
 
 /** The page words for this invoice, or null when there are none. Never fails the request. */
 async function readWords(ctx: any, sp: any, driveId: string): Promise<unknown> {
