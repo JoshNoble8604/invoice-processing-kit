@@ -2,6 +2,7 @@ import { defineFunction } from "@trayai/helix-sdk";
 import { z } from "zod";
 import { APP_USERS } from "./_shared/access";
 import { refuseCrossSite } from "./_shared/request";
+import { askFiles, fileStore } from "./_shared/files";
 
 /** Only people holding one of the app's Helix roles (functions/_shared/access.ts). */
 export const access = APP_USERS;
@@ -26,6 +27,14 @@ export const output = z.object({
 
 export default defineFunction<typeof input>(async (ctx) => {
   refuseCrossSite(ctx as any);
+  const none = { fields: null, validation: null, archived_at: "" };
+  if (!ARCHIVE_PATH.test(String(ctx.input.path ?? ""))) return { ok: false, message: "Not an archive file.", ...none };
+  if (fileStore(ctx) === "netsuite") {
+    // FIN-API reads only under its own archive folder (appFileFirst, the same path rule).
+    const r = await askFiles(ctx, { op: "archive", path: ctx.input.path });
+    if (!r.ok || !r.url) return { ok: false, message: r.message || "The archive file was not found.", ...none };
+    return readArchiveRow(await ctx.http.get(r.url, { timeout: 30_000 }).text());
+  }
   const driveId = String((ctx.config as any)?.driveId ?? "");
   const folderId = String((ctx.config as any)?.archiveFolderId ?? "");
   if (!driveId || !folderId) return { ok: false, message: "driveId or archiveFolderId is not configured.", fields: null, validation: null, archived_at: "" };
@@ -46,10 +55,14 @@ export default defineFunction<typeof input>(async (ctx) => {
     if (!inArchive) return { ok: false, message: "Not an archive file.", fields: null, validation: null, archived_at: "" };
   }
   if (!url) return { ok: false, message: `The archive file was not found (SharePoint ${meta.status}).`, fields: null, validation: null, archived_at: "" };
-  let row: any = await ctx.http.get(url, { timeout: 30_000 }).text();
+  return readArchiveRow(await ctx.http.get(url, { timeout: 30_000 }).text());
+}, { input });
+
+function readArchiveRow(text: string) {
+  let row: any = text;
   for (let i = 0; i < 2 && typeof row === "string"; i++) {
     try { row = JSON.parse(row); } catch { return { ok: false, message: "The archive file is not readable.", fields: null, validation: null, archived_at: "" }; }
   }
   const parse = (s: unknown) => { try { return typeof s === "string" ? JSON.parse(s) : null; } catch { return null; } };
   return { ok: true, message: "", fields: parse(row?.fields_json), validation: parse(row?.validation_json), archived_at: String(row?.archived_at ?? "") };
-}, { input });
+}

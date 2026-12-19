@@ -30,6 +30,11 @@ function viewOf(r: any): { ok: boolean; problem?: string } | null {
 
 /** Files waiting in "New Invoices" (folders and the placeholder files SharePoint adds are skipped). */
 async function readInbox(ctx: any): Promise<Array<{ name: string; created: string }> | null> {
+  if (String(ctx.config?.fileStore ?? "").trim().toLowerCase() === "netsuite") {
+    const r = await callFinApi<any>(ctx, { action: "files", op: "inbox" }, 90_000);
+    if (!r?.ok) throw new Error(r?.message || "The inbox could not be read.");
+    return Array.isArray(r.files) ? r.files : [];
+  }
   const drive = String(ctx.config?.driveId ?? ""), folder = String(ctx.config?.inboxFolderId ?? "");
   if (!drive || !folder) return null;
   const res = await ctx.http.authed("sharepoint").get(

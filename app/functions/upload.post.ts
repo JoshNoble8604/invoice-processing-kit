@@ -30,7 +30,7 @@ export const output = z.object({ ok: z.boolean(), name: z.string().default(""), 
 export default defineFunction<typeof input>(async (ctx) => {
   refuseCrossSite(ctx as any);
   const c = ctx.config as any;
-  if (!c?.driveId || !c?.inboxFolderId) return { ok: false, name: "", message: "The inbox folder is not configured." };
+  if (String(c?.fileStore ?? "").toLowerCase() !== "netsuite" && (!c?.driveId || !c?.inboxFolderId)) return { ok: false, name: "", message: "The inbox folder is not configured." };
 
   const bytes = Buffer.from(ctx.input.content_base64, "base64");
   if (bytes.length === 0) return { ok: false, name: "", message: "The file is empty." };

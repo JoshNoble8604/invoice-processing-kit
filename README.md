@@ -1,7 +1,11 @@
 # Invoice processing (Tray + Helix)
 
-Vendor invoices dropped into a SharePoint folder are read, checked and filed without anyone
-touching them, unless something is wrong. Anything wrong waits in a review app for a person.
+Vendor invoices dropped into a folder (in SharePoint, or in the NetSuite File Cabinet) are read,
+checked and filed without anyone touching them, unless something is wrong. Anything wrong waits in
+a review app for a person.
+
+> **Setting this up with an AI assistant?** `CLAUDE.md` is a step-by-step setup guide written for
+> one (Claude Code reads it automatically). **What changed in each release:** `CHANGELOG.md`.
 
 - **Tray** does the work: it picks up each PDF, reads it (OCR, then an AI read of the
   fields), runs deterministic rules (totals add up, duplicates and near-duplicates, already
@@ -29,7 +33,7 @@ Exceptions (held for a person, or unreadable)        ◄── review app (Helix
 
 | Path | What it is |
 |---|---|
-| `tray/invoice-processing.project.json` | The Tray project: 17 workflows, 8 data table definitions, the FIN-API operation. No credentials or data. |
+| `tray/invoice-processing.project.json` | The Tray project: 19 workflows, 8 data table definitions, the FIN-API operation. No credentials or data. |
 | `tray/install.mjs` | Installs it into your workspace (see why below). |
 | `tray/config.example.json` | The settings you fill in. |
 | `app/` | The Helix review app (React + Helix functions), with its tests. `app/tray/` and `app/build/tray/` are the readable source of every Tray script step (`app/tools/tray-step.mjs compose <block>[+<step file>]` prints a step's script). |
@@ -44,8 +48,11 @@ Exceptions (held for a person, or unreadable)        ◄── review app (Helix
   read.
 - A Tray **API user token** for that workspace, contributor or higher: Settings → API users →
   create a user, then create a token for it.
-- A SharePoint document library and a Tray **SharePoint** authentication that can read and
-  write it.
+- Somewhere for the invoice files, one of:
+  - a SharePoint document library and a Tray **SharePoint** authentication that can read and
+    write it; or
+  - **no SharePoint**: folders in the NetSuite File Cabinet, through the NetSuite authentications
+    below (see [Files in NetSuite instead of SharePoint](#files-in-netsuite-instead-of-sharepoint)).
 - Node 22 or later, and the Helix CLI (`npm i -g @trayai/helix-cli`, then `helix login`).
 - **NetSuite**, with two Tray authentications on the same account: a **NetSuite** (REST, token-based)
   one, for the PO and vendor checks, the vendor bill and its payment status; and a **NetSuite SOAP**
@@ -64,7 +71,12 @@ Exceptions (held for a person, or unreadable)        ◄── review app (Helix
 | Authentication ids | In `app/`, run `helix workspace select` (pick your workspace), then `helix auth connect` once per authentication and name it `sharepoint`, `finapi` or `anthropic` when asked. Each one's id is written into `helix.config.ts`; copy the `sharepoint` one for the installer. |
 | Region | `us1` if your Tray URL is `app.tray.io`; otherwise the part after `app.` (`eu1`, `ap1`, `ap2`) |
 
-## 1. SharePoint folders
+## 1. Folders
+
+Files in NetSuite instead? Make the folders as in
+[Files in NetSuite instead of SharePoint](#files-in-netsuite-instead-of-sharepoint), then carry on
+at step 2.
+
 
 In the library, create six folders: **New Invoices**, **WIP**, **Processed**, **Exceptions**,
 **Evidence**, **Invoice Archive**. You need the drive id of the library and the item id of each folder. In Graph
@@ -81,8 +93,9 @@ Copy `tray/config.example.json` to `tray/config.json` and fill it in:
 
 | Key | Value |
 |---|---|
-| `sharepoint_drive_id` | The library's drive id (starts `b!`) |
-| `inbox_folder_id` … `evidence_folder_id` | The five folder ids |
+| `sharepoint_drive_id` | The library's drive id (starts `b!`). Files in NetSuite: leave empty |
+| `inbox_folder_id` … `evidence_folder_id` | The five folder ids (File Cabinet internal ids when files are in NetSuite) |
+| `file_store` | Leave it: the installer sets it from `--file-store` (`sharepoint` or `netsuite`) |
 | `own_company_names` | Your legal and trading names, comma-separated. Required: an invoice that names you as the vendor is held, and so is one addressed to a company that isn't one of these. For the samples, include `Northwind Traders Ltd`. |
 | `auto_approve_limit` | Invoices above this total always wait for a person |
 | `approval_policy` | Who may approve. Leave `<your Helix user id>` for now: you replace it in step 5 once the app shows your id. Until it holds a real admin, **every approval is refused**. |
@@ -233,6 +246,7 @@ standard Tray step.
 | Workflow | Trigger | Does |
 |---|---|---|
 | Invoices - Hourly inbox check (FIN-SCHED) | Schedule | Runs FIN-0 |
+| Invoices - Files in SharePoint or NetSuite (FIN-FILES) | Callable | Every file read, write and move, in SharePoint or the NetSuite File Cabinet (`file_store`) |
 | Invoices - New file alert from SharePoint (FIN-HOOK) | Webhook | Checks the Graph secret, runs FIN-0 |
 | Invoices - Keep SharePoint alerts switched on (FIN-RENEW) | Schedule, daily | Renews the Graph subscription |
 | Invoices - Pick up new invoices (FIN-0) | Callable | Claims up to 20 files into WIP, starts FIN-P for each |
@@ -337,6 +351,44 @@ FIN-NSB makes. It is a SuiteCloud project a NetSuite admin deploys (its README h
 Then set `netsuite_restlet_url` to the deployment's external URL. Every reply carries the
 RESTlet's version, and a different major version is refused, so deploy the RESTlet from the same
 kit release as the workflows. Each attach is recorded in `invoice_events` (`netsuite_attach`).
+
+
+## Files in NetSuite instead of SharePoint
+
+Every workflow reads and writes files through one workflow, **Invoices - Files in SharePoint or
+NetSuite (FIN-FILES)**. With `file_store` set to `netsuite` it keeps them in the NetSuite File
+Cabinet instead, and the review app reads them through FIN-API, so nothing needs SharePoint.
+
+1. **Folders.** In NetSuite, Documents → Files → File Cabinet, make a folder for the pipeline (for
+   example "Invoice Processing") and in it six folders: **New Invoices**, **WIP**, **Processed**,
+   **Exceptions**, **Evidence**, **Invoice Archive**. Each folder's internal id shows when you
+   hover it, or run this SuiteQL (e.g. in Tray, a NetSuite step "Execute SuiteQL query"):
+   `SELECT id, name, parent FROM mediaitemfolder WHERE name IN ('New Invoices','WIP','Processed','Exceptions','Evidence','Invoice Archive')`
+2. **Permissions.** The SOAP integration role needs to create, edit and delete files in those
+   folders (Documents and Files: Full); the REST role needs SuiteQL and File Cabinet view.
+3. **Settings** (step 2): the six `*_folder_id` values are those internal ids. Leave
+   `sharepoint_drive_id` empty.
+4. **Install** (step 3) with `--file-store netsuite` and without `--sharepoint-auth`:
+   ```
+   TRAY_API_TOKEN=<token> node tray/install.mjs --workspace <id> --project <id> --file-store netsuite \
+     --netsuite-auth <id> --netsuite-soap-auth <id> [--outlook-auth <id>] --config tray/config.json
+   ```
+   The SharePoint-only workflows (FIN-HOOK, FIN-RENEW) are installed but stay off.
+5. **The app** (step 5): in `app/helix.config.ts` set `fileStore: "netsuite"` and delete the
+   `sharepoint` authentication line; skip `helix auth connect` for `sharepoint`.
+6. **New invoices** arrive by: an upload in the app (picked up at once); the AP mailbox (FIN-MAIL);
+   NetSuite tickets (FIN-NSIN); or a file added to **New Invoices** by hand or by your own
+   integration, picked up within the hour by FIN-SCHED. There is no instant pickup (step 7).
+
+Things that differ in the File Cabinet:
+- Files are moved between folders, never copied; a file keeps its internal id as it moves. The
+  review app's `drive_item_id` for an invoice is that id.
+- The File Cabinet has no sub-folders in these paths: a path like `2026/x-row1.json` is stored
+  as `2026__x-row1.json` in the folder.
+- A file is claimed by checking it hasn't changed, then moving it. Two pickups at the same moment
+  could both see it; the second move then fails and that run reports an error (the file is
+  processed once). Don't run FIN-0 from two places at once on purpose.
+- Names are at most 100 characters.
 
 ## Keeping the tables small
 

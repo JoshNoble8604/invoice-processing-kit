@@ -1,4 +1,5 @@
 {
+  "file_store": "sharepoint or netsuite (install.mjs --file-store sets it)",
   "sharepoint_drive_id": "b!\u2026 the document library's drive id",
   "inbox_folder_id": "id of the folder invoices are dropped into (New Invoices)",
   "wip_folder_id": "id of WIP",

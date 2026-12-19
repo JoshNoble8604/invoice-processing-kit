@@ -45,6 +45,9 @@
  *
  * reread (drive_item_id, file_name, user; added 2026-12-10) asks FIN-REREAD-ONE, fire and forget, to read
  * an open invoice again from its saved page words: reread_out { ok, message, call, event }.
+ * files (op, and drive_item_id, path, or name and url; added 2026-12-18): the app's files through
+ * FIN-FILES, for an app with no SharePoint auth. files_input is handed to "Files: what to ask the
+ * file store", which allows only the ops and folders in lib/validation.js appFileFirst.
  * post_bill (drive_item_id; added 2026-12-10) asks FIN-NSB again for the NetSuite vendor bill of
  * an approved invoice, after NetSuite refused it on approval (goods not yet received, say). It
  * is safe to repeat: FIN-NSB makes a bill only when none exists for the invoice, and only for
@@ -70,7 +73,7 @@ exports.step = function (input) {
   var b = signedCheck.request;
 
   var requested = String(b.action || '').toLowerCase();
-  var action = ['sweep', 'list', 'decide', 'check', 'checks', 'policy', 'policy_save', 'fields', 'fields_save', 'post_bill', 'reread', 'rejection_draft', 'emails'].indexOf(requested) !== -1 ? requested : 'unknown';
+  var action = ['sweep', 'list', 'decide', 'check', 'checks', 'policy', 'policy_save', 'fields', 'fields_save', 'post_bill', 'reread', 'rejection_draft', 'emails', 'files'].indexOf(requested) !== -1 ? requested : 'unknown';
 
   // Pass only_names / limit to FIN-0 only when the caller sent them.
   var sweepInput = {};
@@ -296,6 +299,12 @@ exports.step = function (input) {
     rereadOut = rereadRequest(state, asker, b.drive_item_id, b.file_name, settingsRules(fieldState), now);
   }
 
-  return { action: action, requested_action: requested, refusal: action === 'unknown' ? 'unknown action: ' + requested.slice(0, 40) : '', reject_input: rejectInput, bill_input: billInput, reread_out: rereadOut, sweep_input: sweepInput, decide_input: decideInput, check_input: checkInput, invalid_reason: invalidReason,
+  var filesInput = {};
+  if (action === 'files') {
+    filesInput = { op: String(b.op || ''), drive_item_id: b.drive_item_id === undefined || b.drive_item_id === null ? '' : String(b.drive_item_id),
+      path: String(b.path || ''), name: String(b.name || ''), url: String(b.url || ''), expires: Number(b.expires) || 0 };
+  }
+
+  return { action: action, requested_action: requested, files_input: filesInput, refusal: action === 'unknown' ? 'unknown action: ' + requested.slice(0, 40) : '', reject_input: rejectInput, bill_input: billInput, reread_out: rereadOut, sweep_input: sweepInput, decide_input: decideInput, check_input: checkInput, invalid_reason: invalidReason,
     policy_out: policyOut, policy_problem: state.ok ? '' : state.problem, fields_out: fieldsOut };
 };

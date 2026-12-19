@@ -3,6 +3,7 @@ import { z } from "zod";
 import { APP_USERS } from "./_shared/access";
 import { refuseCrossSite } from "./_shared/request";
 import { readInvoicePdf } from "./_shared/inbox";
+import { askFiles, fileStore } from "./_shared/files";
 
 /** Only people holding one of the app's Helix roles (functions/_shared/access.ts). */
 export const access = APP_USERS;
@@ -31,11 +32,17 @@ export default defineFunction<typeof input>(async (ctx) => {
   if (!pdf.ok) return { ok: false, content_base64: "", name: pdf.name, message: pdf.message };
   const driveId = String((ctx.config as any)?.driveId ?? "");
   return { ok: true, content_base64: Buffer.from(pdf.bytes).toString("base64"), name: pdf.name, message: "",
-    words: await readWords(ctx, ctx.http.authed("sharepoint"), driveId) };
+    words: await readWords(ctx, fileStore(ctx) === "netsuite" ? null : ctx.http.authed("sharepoint"), driveId) };
 }, { input });
 
 /** The page words for this invoice, or null when there are none. Never fails the request. */
 async function readWords(ctx: any, sp: any, driveId: string): Promise<unknown> {
+  if (fileStore(ctx) === "netsuite") {
+    try {
+      const r = await askFiles(ctx, { op: "words", drive_item_id: ctx.input.drive_item_id });
+      return r.ok && r.url ? parseWords(await ctx.http.get(r.url, { timeout: 30_000 }).text()) : null;
+    } catch { return null; }
+  }
   const folder = String(ctx.config?.evidenceFolderId ?? "");
   if (!folder) return null;
   try {
@@ -43,12 +50,16 @@ async function readWords(ctx: any, sp: any, driveId: string): Promise<unknown> {
     const meta = await sp.get(`https://graph.microsoft.com/v1.0/drives/${driveId}/items/${folder}:/${encodeURIComponent(ctx.input.drive_item_id)}.json`, { timeout: 30_000 });
     const url = meta.status === 200 ? (meta.body as any)?.["@microsoft.graph.downloadUrl"] : null;
     if (!url) return null;
-    let w: any = await ctx.http.get(url, { timeout: 30_000 }).text();
-    // JSON text, possibly wrapped once more in a JSON string by the step that wrote it.
-    for (let i = 0; i < 2 && typeof w === "string"; i++) { try { w = JSON.parse(w); } catch { return null; } }
-    return w && typeof w === "object" && Array.isArray(w.pages) ? w : null;
+    return parseWords(await ctx.http.get(url, { timeout: 30_000 }).text());
   } catch {
     return null;
   }
+}
+
+/** JSON text, possibly wrapped once more in a JSON string by the step that wrote it. */
+function parseWords(text: string): unknown {
+  let w: any = text;
+  for (let i = 0; i < 2 && typeof w === "string"; i++) { try { w = JSON.parse(w); } catch { return null; } }
+  return w && typeof w === "object" && Array.isArray(w.pages) ? w : null;
 }
 

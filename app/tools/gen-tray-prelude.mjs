@@ -48,7 +48,11 @@ const OUT_DIR = join(ROOT, 'build', 'tray');
  * The names are the steps as they exist in the Tray project, so a reader can go from a
  * bundle to the thing that runs it without guessing.
  */
-const BUNDLES = {  'FIN-0.claim': {
+const BUNDLES = {  'FIN-FILES': {
+    what: 'The file store: a Graph request made in SharePoint, or the same done in the NetSuite File Cabinet',
+    needs: ['fileStorePlan', 'fileStoreDecide', 'fileStoreWritten', 'fileStoreGot'],
+  },
+  'FIN-0.claim': {
     what: 'Which files to pick up from New Invoices, from the drive and folders in the Configuration data',
     needs: ['sharepointPlaces'],
   },
@@ -88,6 +92,10 @@ const BUNDLES = {  'FIN-0.claim': {
     what: 'Which emails in the AP mailbox are new, what the model says each is, and where it and its PDFs go',
     needs: ['mailIntakeColumns', 'mailIntakePlan', 'mailClassifyBrief', 'mailClassifyResult', 'mailFilesToTake', 'mailIntakeRow', 'mailOutcome', 'mailFolderIn',
       'mailFolderLookup', 'mailWatchedFolder', 'mailFolderIds', 'graphBody'],
+  },
+  'FIN-API.files': {
+    what: "The review app's files through FIN-FILES (SharePoint or the NetSuite File Cabinet)",
+    needs: ['appFileFirst', 'appFileAfter', 'appFileReply'],
   },
   'FIN-API.emails': {
     what: 'The emails FIN-MAIL handled, for the review app',
