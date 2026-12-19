@@ -14,6 +14,8 @@ export default defineConfig({
   region: "us1",
   authentications: {
     // The SharePoint authentication the Tray project uses (the same site and library).
+    // Files in the NetSuite File Cabinet (fileStore "netsuite" below)? Delete this line: the app
+    // then reads every file through FIN-API and needs no SharePoint access.
     sharepoint: "<sharepoint authentication id>",
     // FIN-API is an API Management operation in the Tray project; this is an HTTP Bearer
     // Token authentication holding that project's API client token. The platform adds it per call.
@@ -44,6 +46,11 @@ export default defineConfig({
     admin: "Admin",
   },
   config: {
+    // Where the invoice files are: "sharepoint", or "netsuite" for the NetSuite File Cabinet.
+    // The same as file_store in the Tray project's Configuration (install.mjs --file-store).
+    fileStore: "sharepoint",
+    // With fileStore "netsuite" the folder ids below are not read by the app (FIN-API uses the
+    // Tray project's own); driveId and the folder ids may be left as they are.
     driveId: "<sharepoint_drive_id>",
     // The Invoice Archive folder (archive_folder_id): opening an archived invoice reads its file here.
     archiveFolderId: "<archive_folder_id>",

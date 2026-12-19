@@ -5,6 +5,15 @@
 //     --sharepoint-auth <id> --netsuite-auth <id> --netsuite-soap-auth <id> \
 //     --outlook-auth <id> --config tray/config.json [--region us1]
 //
+// Files in the NetSuite File Cabinet instead of SharePoint (no SharePoint needed):
+//
+//   TRAY_API_TOKEN=... node tray/install.mjs --workspace <id> --project <id> --file-store netsuite \
+//     --netsuite-auth <id> --netsuite-soap-auth <id> [--outlook-auth <id>] --config tray/config.json
+//
+// With --file-store netsuite the *_folder_id values in the config are File Cabinet folder internal
+// ids, sharepoint_drive_id may stay empty, and the SharePoint-only workflows (FIN-HOOK,
+// FIN-RENEW) are imported but never used.
+//
 // The NetSuite authentications: a NetSuite (REST, token-based) one for the PO and vendor checks,
 // the vendor bill and its payment status; a NetSuite (SOAP web services) one, on the same account,
 // for taking invoice PDFs off NetSuite tickets (FIN-NSIN). The Microsoft Outlook one reads the AP
@@ -34,15 +43,26 @@ const APP_DOMAIN = { us1: "trayapp.io", eu1: "eu1.trayapp.io", ap1: "ap1.trayapp
 function fail(msg) { console.error(`\n✗ ${msg}`); process.exit(1); }
 if (!token) fail("Set TRAY_API_TOKEN to an API user token for the workspace (Tray: Settings → API users).");
 if (!API) fail(`Unknown --region ${region}. Use us1, eu1, ap1 or ap2.`);
-for (const k of ["workspace", "project", "sharepoint-auth", "config"]) if (!args[k]) fail(`Missing --${k}.`);
+const store = String(args["file-store"] ?? "sharepoint").toLowerCase();
+if (!["sharepoint", "netsuite"].includes(store)) fail(`--file-store is sharepoint or netsuite, not ${store}.`);
+for (const k of ["workspace", "project", "config", ...(store === "sharepoint" ? ["sharepoint-auth"] : ["netsuite-soap-auth", "netsuite-auth"])]) if (!args[k]) fail(`Missing --${k}.`);
 
 const exportJson = JSON.parse(readFileSync(join(here, "invoice-processing.project.json"), "utf8"));
 const config = JSON.parse(readFileSync(args.config, "utf8"));
+config.file_store = store;
+// The workflows address files Graph-style (/drives/<drive>/items/<folder>...) in both stores; in
+// the File Cabinet the drive part is only a placeholder.
+if (store === "netsuite" && !String(config.sharepoint_drive_id ?? "").trim()) config.sharepoint_drive_id = "netsuite";
 
 // Every key the export declares must be present; these must also be filled in.
 const REQUIRED = ["sharepoint_drive_id", "inbox_folder_id", "wip_folder_id", "processed_folder_id",
   "exceptions_folder_id", "evidence_folder_id", "own_company_names", "auto_approve_limit"];
 const declared = Object.keys(exportJson.projects[0].config);
+if (store === "netsuite") {
+  const notIds = ["inbox_folder_id", "wip_folder_id", "processed_folder_id", "exceptions_folder_id", "evidence_folder_id", "archive_folder_id"]
+    .filter((k) => !/^\d+$/.test(String(config[k] ?? "").trim()));
+  if (notIds.length) fail(`With --file-store netsuite these must be File Cabinet folder internal ids (numbers): ${notIds.join(", ")}`);
+}
 const missing = declared.filter((k) => !(k in config)).concat(REQUIRED.filter((k) => !String(config[k] ?? "").trim()));
 if (missing.length) fail(`${args.config} needs a value for: ${[...new Set(missing)].join(", ")}`);
 const extra = Object.keys(config).filter((k) => !declared.includes(k));
@@ -100,9 +120,11 @@ const authArg = (r) => r.service.name === "sharepoint" ? "sharepoint-auth"
 const authResolution = need.data.authenticationsRequirements.map((r) => {
   const arg = authArg(r);
   if (!arg) fail(`The import asks for a ${r.service.name} authentication, which this script doesn't know about.`);
+  // Files in NetSuite: the SharePoint steps are never run, so they are left without one.
+  if (arg === "sharepoint-auth" && store === "netsuite" && !args[arg]) return null;
   if (!args[arg]) fail(`The import needs a ${r.service.name} authentication: pass --${arg} <id>.`);
   return { authExportId: r.authExportId, authenticationId: args[arg] };
-});
+}).filter(Boolean);
 const imported = await call("POST", `/v1/projects/${pid}/imports`, {
   exportedProjectJson: rewired, authenticationResolution: authResolution, configOverride: config, connectorMapping: [], serviceMapping: [],
 });
@@ -137,5 +159,7 @@ Next (README steps 4–7):
   - Switch on "Invoices - Hourly inbox check (FIN-SCHED)" and "Invoices - Review app connection (FIN-API)".
   - FIN-API address for the review app's finApiUrl:
       https://${pid}-api.${APP_DOMAIN}${apim.path}
-  - Optional instant pickup: point a Microsoft Graph subscription at FIN-HOOK${finHook ? ` (${finHook.id})` : ""}.
+${store === "netsuite"
+    ? "  - New invoices are picked up by the hourly check (FIN-SCHED), and at once after an upload in the app.\n  - In the review app's helix.config.ts set fileStore: \"netsuite\"."
+    : `  - Optional instant pickup: point a Microsoft Graph subscription at FIN-HOOK${finHook ? ` (${finHook.id})` : ""}.`}
 `);

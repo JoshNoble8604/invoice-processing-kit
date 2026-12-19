@@ -20,11 +20,13 @@ export function RejectForm({ busy, policy, initial, onCancel, onReject }: {
   return (
     <div className="reject-form">
       <h4>Reject this invoice</h4>
-      <label className="field">
+      {/* A div, not a <label>: a label forwards every click inside it to its first control, so picking a
+          reason re-clicked the Pick's button and the menu opened again over the note box. */}
+      <div className="field">
         <span className="field-label">Why</span>
         <Pick ariaLabel="Why" placeholder="Choose a reason…" value={code} onChange={(v) => setCode(v as RejectCode)}
           options={REJECT_REASONS.filter((r) => !r.closes).map((r) => ({ value: r.code, label: r.label }))} />
-      </label>
+      </div>
       {reason && (
         <p className="small muted">{reason.about}<br />
           <strong>Goes to:</strong> {ownerText({ owner: owners[reason.code] ?? "", owner_role: reason.owner_role }, names)}
